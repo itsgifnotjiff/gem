@@ -1,0 +1,21 @@
+# Keep Cursor indexing fast and focused on gem_mojo, validation, docs, and core Fortran specs
+src/rpn-si/
+src/cplocn/
+share/gem-maestro/
+external/*/tests/data/
+external/*/docs/
+external/*/scripts/
+external/polaris/
+external/boreal-plots/
+external/boreal-colormaps/
+external/suites_sample/data/
+**/.pixi/
+**/__pycache__/
+*.so
+*.so.*
+*.o
+*.a
+*.bin
+*.npz
+*.fst
+*.fstd

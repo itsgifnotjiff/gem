@@ -24,11 +24,21 @@ from .state import (
     VerticalOperators,
     Workspace,
 )
+from .advection import (
+    DepartureCoords,
+    VSearchTable,
+    advect_fields_tricubic,
+    advect_tracers_conservative,
+    build_vsearch_table,
+    compute_trajectories,
+    pad_periodic_halo,
+)
 from ._mojo import mojo_available
 
 __all__ = [
     "CAPPA",
     "CPD",
+    "DepartureCoords",
     "DynState",
     "EARTH_RADIUS",
     "GRAV",
@@ -38,14 +48,20 @@ __all__ = [
     "PREF",
     "RGASD",
     "TimeStepParams",
+    "VSearchTable",
     "VerticalGrid",
     "VerticalOperators",
     "Workspace",
+    "advect_fields_tricubic",
+    "advect_tracers_conservative",
     "build_horizontal_metrics",
     "build_vertical_grid_fislp",
     "build_vertical_operators_fislp",
+    "build_vsearch_table",
+    "compute_trajectories",
     "diag_fip",
     "diag_mu",
     "from_aether_grid",
     "mojo_available",
+    "pad_periodic_halo",
 ]

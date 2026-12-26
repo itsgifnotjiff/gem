@@ -1,0 +1,51 @@
+---
+description: Core architecture, Mojo 1.2 / MAX 26.7 idioms, ecosystem reuse rules, and validation gates for the GEM / GEM-MACH Mojo rewrite.
+globs:
+  - "gem_mojo/**"
+  - "validation/**"
+  - "doc/mojo_dycore/**"
+alwaysApply: true
+---
+
+# GEM / GEM-MACH Mojo Rewrite — Cursor Agent Rules
+
+## 1. Read First (Source of Truth)
+- Ecosystem & architecture: `doc/mojo_dycore/README.md`
+- Continuous & discrete math: `doc/mojo_dycore/01_mathematics_and_discretization.md`
+- Line-by-line FISL-P discrete spec: `doc/mojo_dycore/05_fislp_discrete_spec.md`
+- Scoped GEM-MACH 3.2 physics/chem spec: `doc/mojo_dycore/06_rpnphy_mach_spec.md`
+- GPU/SIMD sticking points: `doc/mojo_dycore/02_sticking_points_and_gpu_architecture.md`
+- Chunked roadmap & parallel playbook: `doc/mojo_dycore/04_agent_roadmap.md`, `doc/mojo_dycore/07_parallel_cursor_playbook.md`
+
+## 2. Ecosystem Reuse — DO NOT Reimplement
+Reference repos are cloned locally in `external/` (untracked, read-only reference):
+- **FST/BURP I/O & `ci_fstcomp`**: already owned by `external/boreal-io` (`boreal.io.open_fst`, `write`)
+- **CMC grids (`Z`/`U` Yin-Yang + `yymask`), `vgrid`/`convip`, static remapping**: already owned by `external/aether`
+- **Surface fields (`ME`, `MEL`, `MG`, `VF`, `J1`/`J2`, subgrid)**: already owned by `external/genphysx`
+- **Solar geometry (`cos_sza`/`CX`, `J_N`)**: already owned by `external/boreal-solar`
+- **Fast stats / `r.diag` & post-processing (`out_*`)**: already owned by `external/boreal-stat` & `external/boreal-postproc`
+
+## 3. Exact Mojo 1.2 / MAX 26.7 Syntax Rules (Do NOT Use Outdated Mojo 24.x/25.x)
+Match `gem_mojo/src/gem_mojo_kernels/` and `external/genphysx/src/genphysx_kernels/`:
+- Imports:
+  - `from std.python import PythonObject`
+  - `from std.python.bindings import PythonModuleBuilder`
+  - `from std.python.numpy import from_numpy_array`
+  - `from max.algorithm import parallelize`
+  - `from std.math import cos, sin, tan, exp, log, floor, sqrt, acos`
+- Closure captures for `parallelize`: `def work(wid: Int) {imm arr, imm nk, ...}:`
+- Always cap workers via `_effective_workers()` in `gem_mojo_kernels.common` (respects `OMP_NUM_THREADS` on PBS Pro HPC nodes).
+- Convert Python scalar args via `Int(py=meta[0])`, `Float64(py=meta[1])`.
+- Rebind `PythonObject` args to local `var` before `from_numpy_array[DType.float64](arr_o)`.
+
+## 4. Memory Layout & Precision Contracts
+- **Canonical C-order layout everywhere:**
+  - 3D LAM: `(nk, nj, ni)` — contiguous along `i` for coalesced GPU warps & CPU SIMD
+  - 3D Yin-Yang: `(2, nk, nj, ni)` (`0=Yin`, `1=Yang`)
+  - 2D surface: `(nj, ni)`
+- **Precision:** Always accumulate in `DType.float64` inside `RHS`, `PRE`, `NLI`, `SOL`, `BAC`, `ADZ`, `diag_fip`, `diag_mu`, and global reductions (`psadj`, `Bermejo_Conde`).
+- **Zero global singletons:** Pass explicit `DynState`, `Workspace`, `HorizontalMetrics`, `VerticalGrid`, `VerticalOperators`, `TimeStepParams`.
+
+## 5. Parallel Agent File Ownership & Validation Gate
+- When working in parallel on a chunk from `doc/mojo_dycore/07_parallel_cursor_playbook.md`, **only create/edit the files assigned to your chunk** (avoid touching shared `__init__.mojo` / `__init__.py` until merge, or keep registration edits minimal and strictly additive at the end).
+- Every new Mojo kernel MUST include a `pytest` parity test in `gem_mojo/tests/` gated through `gem_val.evaluate_stage()` (`validation/gem_val/`) against `validation/gem_val/canonical/{grid_spec,fislp_step}.py` or Fortran golden dumps.
