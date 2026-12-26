@@ -38,6 +38,7 @@ DEFAULT_STAGE_TOLERANCES: dict[str, ToleranceSpec] = {
     StageName.SOL.value: ToleranceSpec(1e-10, 1e-9, 1e-5, 1e-4),
     StageName.BAC.value: ToleranceSpec(1e-12, 1e-11, 1e-6, 1e-5),
     StageName.HZD.value: ToleranceSpec(1e-12, 1e-11, 1e-6, 1e-5),
+    StageName.YYG.value: ToleranceSpec(1e-12, 1e-11, 1e-6, 1e-5),
     StageName.PSADJ.value: ToleranceSpec(1e-13, 1e-12, 1e-6, 1e-5, lmass_rel_max=1e-14),
     StageName.TRACERS.value: ToleranceSpec(1e-12, 1e-11, 1e-6, 1e-5, lmass_rel_max=1e-14),
     StageName.PHY_BUS.value: ToleranceSpec(1e-11, 1e-10, 1e-5, 1e-4),

@@ -47,5 +47,6 @@ Match `gem_mojo/src/gem_mojo_kernels/` and `external/genphysx/src/genphysx_kerne
 - **Zero global singletons:** Pass explicit `DynState`, `Workspace`, `HorizontalMetrics`, `VerticalGrid`, `VerticalOperators`, `TimeStepParams`.
 
 ## 5. Parallel Agent File Ownership & Validation Gate
-- When working in parallel on a chunk from `doc/mojo_dycore/07_parallel_cursor_playbook.md`, **only create/edit the files assigned to your chunk** (avoid touching shared `__init__.mojo` / `__init__.py` until merge, or keep registration edits minimal and strictly additive at the end).
+- When working in parallel on a chunk from `doc/mojo_dycore/07_parallel_cursor_playbook.md`, **only create the 3 files assigned to your chunk** — do NOT edit shared `gem_mojo/src/gem_mojo_kernels/__init__.mojo` or `gem_mojo/src/gem_mojo/__init__.py` (those are wired in Step 2 after merging all parallel branches).
 - Every new Mojo kernel MUST include a `pytest` parity test in `gem_mojo/tests/` gated through `gem_val.evaluate_stage()` (`validation/gem_val/`) against `validation/gem_val/canonical/{grid_spec,fislp_step}.py` or Fortran golden dumps.
+- **Platform note:** `gem_mojo/pyproject.toml` targets `linux-64` (Modular MAX/Mojo on Linux HPC). On Windows dev machines, author code and tests and verify Python syntax/logic; run `cd gem_mojo && pixi run build-mojo-ext && pixi run test` on a Linux HPC compute node.

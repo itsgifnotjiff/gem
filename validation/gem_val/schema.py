@@ -32,6 +32,7 @@ class StageName(str, Enum):
     SOL = "SOL"
     BAC = "BAC"
     HZD = "HZD"
+    YYG = "YYG"
     PSADJ = "PSADJ"
     TRACERS = "TRACERS"
     PHY_BUS = "PHY_BUS"
