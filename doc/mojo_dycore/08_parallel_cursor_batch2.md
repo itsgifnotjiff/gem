@@ -15,7 +15,7 @@ Batch 2 defines **4 more strictly disjoint parallel Cursor agents (Agents E, F, 
 | **Agent G** | **Phase 6.1–6.2: `FISL-H` Height Coordinate + 15-Point `matvec_hlt`** | `gem_mojo/src/gem_mojo_kernels/fislh.mojo`, `gem_mojo/src/gem_mojo/fislh.py`, `gem_mojo/tests/test_phase6_fislh.py` | **No** (do NOT touch `__init__.mojo` or `__init__.py`) |
 | **Agent H** | **Phase 6.3 + 7.1: `boreal-io`/`genphysx`/`aether`/`boreal-solar` Bridge & Column-Bus** | `gem_mojo/src/gem_mojo/io_bridge.py`, `gem_mojo/src/gem_mojo/physics_bus.py`, `gem_mojo/tests/test_phase7_coupling.py` | **No** (do NOT touch `__init__.py`) |
 
-> **Strict Zero-Conflict Rule:** Agents F, G, and H must **ONLY** create their 3 exclusive files and import directly from sibling modules (`from gem_mojo.fislp import ...`, `from gem_mojo.solver import ...`, etc.) rather than top-level `gem_mojo`. Do NOT edit `gem_mojo/src/gem_mojo_kernels/__init__.mojo` or `gem_mojo/src/gem_mojo/__init__.py` during parallel runs.
+> **Strict Zero-Conflict Rule:** Agents F, G, and H must **ONLY** create their 3 exclusive files and import directly from sibling modules (`from gem_mojo.fislp import ...`, `from gem_mojo.solver import ...`, etc.) rather than top-level `gem_mojo`. Do NOT edit `gem_mojo/src/gem_mojo_kernels/__init__.mojo` or `gem_mojo/src/gem_mojo/__init__.py` during parallel runs. **None of Agents E–H may run `git commit`, `git checkout`, or `git stash`** (leave all edits uncommitted for Step 2 integration).
 
 ---
 
@@ -30,7 +30,7 @@ Audit and fix ONLY those 8 existing .mojo files for any Mojo 1.2 compiler traps:
 3. `parallelize` closure syntax (`def work(wid: Int) {imm ...}:`), ensuring mutated buffers/Spans and captured scalars follow exact `genphysx_kernels` conventions.
 4. Exact argument count and tuple `meta` index alignment between every `py_*` function in those `.mojo` files and its Python caller in `gem_mojo/src/gem_mojo/{grid,advection,solver,fislp,diffusion,yinyang}.py` (read `.py` callers read-only; fix mismatches on the `.mojo` side or report them).
 5. Write a concise audit report in doc/mojo_dycore/mojo12_preflight_audit.md listing every issue found and fixed.
-Do NOT modify __init__.mojo, fislh.mojo, or any .py file.
+Do NOT modify __init__.mojo, fislh.mojo, or any .py file. Do NOT run git commit or git checkout.
 ```
 
 ### Prompt for Agent F — Phase 4.5 / 5.2: End-to-End `dynstep()` + `psadj` + Canonical Runner
@@ -48,14 +48,14 @@ Implement the unified end-to-end FISL-P dynamical timestep driver and global dry
    - Import directly from gem_mojo.psadj and gem_mojo.driver.
    - Verify psadj dry-air mass conservation < 1e-14 (gated with gem_val.evaluate_stage(StageName.PSADJ.value, ...) & compute_conservation_metrics).
    - Verify multi-step isothermal rest-state invariance (< 1e-12) and multi-step 2D non-hydrostatic warm-bubble buoyant ascent + symmetry using dynstep() with enable_psadj=True and enable_hzd=True (using canonical solve_helmholtz_direct_periodic or gem_mojo.solver.solve_helmholtz_direct).
-Do NOT modify gem_mojo/src/gem_mojo/__init__.py or any existing file.
+Do NOT modify gem_mojo/src/gem_mojo/__init__.py or any existing file. Do NOT run git commit or git checkout.
 ```
 
 ### Prompt for Agent G — Phase 6.1–6.2: `FISL-H` Height Coordinate & 15-Point `matvec_hlt`
 ```text
 Read AGENTS.md, doc/mojo_dycore/01_mathematics_and_discretization.md (Section 3.2), and src/gemdyn/src/base/{fislh_hybrid.F90,vertical_metric.F90,fislh_rhs.F90,fislh_pre.F90,fislh_nli.F90,fislh_bac.F90,matvec_hlt.F90,set_dync.F90}.
 Implement Phase 6.1–6.2 (FISL-H height-based hybrid coordinate + 15-point implicit metric stencil) by creating ONLY these 3 files:
-1. gem_mojo/src/gem_mojo_kernels/fislh.mojo (Mojo 1.2 / MAX 26.7 syntax matching diagnostics.mojo & solver.mojo):
+1. gem_mojo/src/gem_mojo_kernels/fislh.mojo (Mojo 1.2 / MAX 26.7 syntax matching read-only external/genphysx/src/genphysx_kernels/{common,filters}.mojo — do not depend on Agent E's edits to diagnostics.mojo/solver.mojo):
    - py_matvec_hlt_15pt_periodic: fused 15-point 3D Helmholtz stencil from matvec_hlt.F90 in float64 (parallelized over (k, j) respecting _effective_workers()).
    - py_fislh_vertical_metrics: computes terrain-following GVM metrics (mc_Jx, mc_Jy, mc_iJz, mc_logJz, mc_Ix, mc_Iy, mc_Iz) in float64.
 2. gem_mojo/src/gem_mojo/fislh.py:
@@ -68,7 +68,7 @@ Implement Phase 6.1–6.2 (FISL-H height-based hybrid coordinate + 15-point impl
    - Verify flat-terrain limit (h_s == 0 -> Jx == Jy == Ix == Iy == 0, iJz == 1/dz) and non-trivial Schär-mountain terrain metrics (positive Jz everywhere, exact finite-difference Jacobian).
    - Verify 15-point matvec_hlt_15pt matches 7-point matvec_p when cross-terms are zero (< 1e-13 via gem_val.evaluate_stage(StageName.SOL.value, ...)) and solves via gem_mojo.solver.solve_helmholtz_fgmres.
    - Verify FISL-H isothermal hydrostatic rest state produces zero fislh_rhs (< 1e-13 via gem_val.evaluate_stage(StageName.RHS.value, ...)).
-Do NOT modify gem_mojo/src/gem_mojo_kernels/__init__.mojo, gem_mojo/src/gem_mojo/__init__.py, or any existing file.
+Do NOT modify gem_mojo/src/gem_mojo_kernels/__init__.mojo, gem_mojo/src/gem_mojo/__init__.py, or any existing file. Do NOT run git commit or git checkout.
 ```
 
 ### Prompt for Agent H — Phase 6.3 + 7.1: Ecosystem Forecast Bridge & Column-Bus Coupling
@@ -86,7 +86,7 @@ Implement Phase 6.3 (boreal-io / genphysx / aether forecast I/O bridge) and Phas
    - Import directly from gem_mojo.io_bridge and gem_mojo.physics_bus.
    - Gate both `kessler_warm_rain_column` and `simple_so2_so4_column` through `validation/gem_val/column_bus.py :: audit_column_operator()` (proving column-permutation invariance == 0, non-negativity, total water & sulfur conservation < 1e-13).
    - Verify mocked `boreal.io.open_fst` + `genphysx` Dataset -> `DynState` -> `export_state_to_fixture` -> `gem_val.evaluate_stage()` round-trip.
-Do NOT modify gem_mojo/src/gem_mojo/__init__.py or any existing file.
+Do NOT modify gem_mojo/src/gem_mojo/__init__.py or any existing file. Do NOT run git commit or git checkout.
 ```
 
 ---
