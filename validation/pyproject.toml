@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gem-val"
+version = "0.1.0"
+description = "Formalization and regression-validation harness for GEM / GEM-MACH"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+gem-val = "gem_val.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["gem_val*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

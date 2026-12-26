@@ -1,0 +1,63 @@
+"""Executable mathematical specification and canonical GEM benchmarks."""
+
+from .grid_spec import (
+    EARTH_RADIUS,
+    GRAV,
+    RGASD,
+    CAPPA,
+    HorizontalMetricsSpec,
+    VerticalGridSpec,
+    VerticalOperatorsSpec,
+    build_horizontal_metrics,
+    build_vertical_grid_fislp,
+    build_vertical_operators_fislp,
+    diag_fip_fislp,
+    diag_mu_fislp,
+)
+from .benchmarks import (
+    CanonicalCase,
+    make_dcmip_schar_mountain,
+    make_dcmip_tracer_11,
+    make_thermal_bubble,
+    make_williamson_case1,
+    make_williamson_case2,
+)
+from .fislp_step import (
+    FISLPState,
+    apply_helmholtz_operator_periodic,
+    fislp_bac,
+    fislp_nli,
+    fislp_pre,
+    fislp_rhs,
+    fislp_tstpdyn,
+    solve_helmholtz_direct_periodic,
+)
+
+__all__ = [
+    "CAPPA",
+    "CanonicalCase",
+    "EARTH_RADIUS",
+    "GRAV",
+    "HorizontalMetricsSpec",
+    "RGASD",
+    "VerticalGridSpec",
+    "VerticalOperatorsSpec",
+    "build_horizontal_metrics",
+    "build_vertical_grid_fislp",
+    "build_vertical_operators_fislp",
+    "diag_fip_fislp",
+    "diag_mu_fislp",
+    "FISLPState",
+    "apply_helmholtz_operator_periodic",
+    "fislp_bac",
+    "fislp_nli",
+    "fislp_pre",
+    "fislp_rhs",
+    "fislp_tstpdyn",
+    "make_dcmip_schar_mountain",
+    "make_dcmip_tracer_11",
+    "make_thermal_bubble",
+    "make_williamson_case1",
+    "make_williamson_case2",
+    "solve_helmholtz_direct_periodic",
+]

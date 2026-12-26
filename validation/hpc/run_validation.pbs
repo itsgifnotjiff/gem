@@ -1,0 +1,41 @@
+#!/bin/bash
+#PBS -N gem_val_regression
+#PBS -l select=1:ncpus=8:mem=16gb
+# Uncomment on GPU compute nodes once Mojo/MAX GPU kernels are enabled:
+##PBS -l select=1:ncpus=8:ngpus=1:mem=32gb
+#PBS -l walltime=00:30:00
+#PBS -j oe
+#PBS -o gem_val_regression.log
+
+set -euo pipefail
+
+cd "${PBS_O_WORKDIR:-$(dirname "$0")/..}"
+
+echo "=== GEM / GEM-MACH Regression Validation Harness ==="
+echo "Host: $(hostname)"
+echo "Date: $(date -u)"
+echo "Workdir: $(pwd)"
+
+# Ensure pixi is on PATH (adjust if installed in a custom module/prefix)
+export PATH="${HOME}/.pixi/bin:${PATH}"
+command -v pixi >/dev/null 2>&1 || { echo "ERROR: pixi not found on PATH"; exit 1; }
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+REPORT_DIR="reports/hpc_${STAMP}"
+
+# 1. Run full pytest regression suite
+pixi run test
+
+# 2. Run standalone math-spec & column-bus self-tests + generate scorecards
+pixi run gem-val self-test --out "${REPORT_DIR}/self_test"
+
+# 3. Optional: if GOLDEN_DIR and CANDIDATE_DIR are provided via qsub -v, run strict parity gate
+if [[ -n "${GOLDEN_DIR:-}" && -n "${CANDIDATE_DIR:-}" ]]; then
+    echo "Running golden vs candidate parity gate..."
+    pixi run gem-val verify \
+        --golden "${GOLDEN_DIR}" \
+        --candidate "${CANDIDATE_DIR}" \
+        --out "${REPORT_DIR}/parity"
+fi
+
+echo "=== VALIDATION PASSED — Scorecards in ${REPORT_DIR} ==="

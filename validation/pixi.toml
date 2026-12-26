@@ -1,0 +1,41 @@
+[workspace]
+name = "gem-val"
+version = "0.1.0"
+description = "Formalization and regression-validation harness for GEM / GEM-MACH Mojo rewrite"
+authors = ["GEM Mojo Rewrite Team"]
+channels = [
+    "conda-forge",
+    # Uncomment on Linux HPC / Modular-enabled hosts to use the ECCC-MSC ecosystem:
+    # "https://conda.modular.com/max",          # stable MAX/Mojo (matches genphysx)
+    # "https://conda.modular.com/max-nightly",  # nightly lockstep (matches boreal-io/aether)
+    # "fortiers",
+]
+platforms = ["linux-64", "win-64"]
+
+[dependencies]
+python = ">=3.12,<3.14"
+numpy = ">=1.26,<3"
+pytest = ">=8.0"
+
+[pypi-dependencies]
+gem-val = { path = ".", editable = true }
+
+# Optional ECCC-MSC ecosystem feature (enable once Modular/institutional channels are uncommented):
+# [feature.ecosystem]
+# platforms = ["linux-64"]
+# [feature.ecosystem.dependencies]
+# max = ">=26.7.0,<26.8"
+# xarray = ">=2024.1"
+# boreal-io = "*"
+# boreal-stat = "*"
+# aether = ">=2026.10.6"
+#
+# [environments]
+# default = { solve-group = "default" }
+# ecosystem = { features = ["ecosystem"], solve-group = "ecosystem" }
+
+[tasks]
+test = "pytest tests/ -v"
+self-test = "gem-val self-test --out reports/self_test"
+scorecard-demo = "gem-val demo --out reports/demo"
+validate = { cmd = "gem-val self-test --out reports/latest", depends-on = ["test"] }
