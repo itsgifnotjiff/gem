@@ -17,3 +17,10 @@ share/gem-maestro/GEM_module/VERSION
 share/gem-maestro/nostage_module/VERSION
 /.ssmuse_gem
 /suite
+
+# Python / Pixi build artifacts (validation & gem_mojo)
+*.egg-info/
+.pixi/
+pixi.lock
+__pycache__/
+gem_mojo/src/*.so

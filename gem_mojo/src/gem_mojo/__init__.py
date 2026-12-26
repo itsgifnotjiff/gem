@@ -1,4 +1,4 @@
-"""gem_mojo: Mojo/MAX-accelerated GEM dynamical core."""
+"""gem_mojo: Mojo/MAX-accelerated GEM dynamical core (Phases 1-5)."""
 
 from .grid import (
     CAPPA,
@@ -33,6 +33,44 @@ from .advection import (
     compute_trajectories,
     pad_periodic_halo,
 )
+from .solver import (
+    helmholtz_relative_residual,
+    jacobi_preconditioner,
+    matvec_p,
+    solve_helmholtz_direct,
+    solve_helmholtz_fgmres,
+    thomas_batch_y,
+)
+from .fislp import (
+    FISLPState,
+    fislp_bac,
+    fislp_nli,
+    fislp_pre,
+    fislp_rhs,
+    fislp_tstpdyn,
+)
+from .diffusion import (
+    apply_del2_laplacian,
+    apply_horizontal_diffusion,
+    apply_vertical_sponge,
+    build_vspng_coefficients,
+    cartesian_geom,
+    diffusion_params_from_lnr,
+    riley_sponge_weights,
+    spherical_geom_q,
+)
+from .yinyang import (
+    YinYangStencils,
+    build_yinyang_stencils,
+    geographic_to_local,
+    local_to_geographic,
+    rotate_winds,
+    yy_smat,
+    yyg_blend,
+    yyg_blend_uv,
+    yyg_exchange_scalar,
+    yyg_exchange_vector_uv,
+)
 from ._mojo import mojo_available
 
 __all__ = [
@@ -41,6 +79,7 @@ __all__ = [
     "DepartureCoords",
     "DynState",
     "EARTH_RADIUS",
+    "FISLPState",
     "GRAV",
     "GridConfig",
     "HorizontalMetrics",
@@ -52,16 +91,45 @@ __all__ = [
     "VerticalGrid",
     "VerticalOperators",
     "Workspace",
+    "YinYangStencils",
     "advect_fields_tricubic",
     "advect_tracers_conservative",
+    "apply_del2_laplacian",
+    "apply_horizontal_diffusion",
+    "apply_vertical_sponge",
     "build_horizontal_metrics",
     "build_vertical_grid_fislp",
     "build_vertical_operators_fislp",
     "build_vsearch_table",
+    "build_vspng_coefficients",
+    "build_yinyang_stencils",
+    "cartesian_geom",
     "compute_trajectories",
     "diag_fip",
     "diag_mu",
+    "diffusion_params_from_lnr",
+    "fislp_bac",
+    "fislp_nli",
+    "fislp_pre",
+    "fislp_rhs",
+    "fislp_tstpdyn",
     "from_aether_grid",
+    "geographic_to_local",
+    "helmholtz_relative_residual",
+    "jacobi_preconditioner",
+    "local_to_geographic",
+    "matvec_p",
     "mojo_available",
     "pad_periodic_halo",
+    "riley_sponge_weights",
+    "rotate_winds",
+    "solve_helmholtz_direct",
+    "solve_helmholtz_fgmres",
+    "spherical_geom_q",
+    "thomas_batch_y",
+    "yy_smat",
+    "yyg_blend",
+    "yyg_blend_uv",
+    "yyg_exchange_scalar",
+    "yyg_exchange_vector_uv",
 ]
