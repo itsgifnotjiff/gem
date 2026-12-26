@@ -11,19 +11,20 @@
 #     pz is 0-based fractional vertical index in [0, nk - 1].
 
 from max.algorithm import parallelize
-from std.math import floor
+from std.collections import Array
+from std.math import floor, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers
+from gem_mojo_kernels.common import _effective_workers, _flat_numpy
 
 
 @always_inline
-def _lagrange4_uniform(t: Float64) -> InlineArray[Float64, 4]:
+def _lagrange4_uniform(t: Float64) -> Array[Float64, 4]:
     """4-point cubic Lagrange weights on uniform stencil {-1, 0, 1, 2} at t in [0, 1]."""
     var tm1 = t - Float64(1.0)
     var tm2 = t - Float64(2.0)
     var tp1 = t + Float64(1.0)
-    var w = InlineArray[Float64, 4](uninitialized=True)
+    var w = Array[Float64, 4](uninitialized=True)
     w[0] = -t * tm1 * tm2 / Float64(6.0)
     w[1] = tp1 * tm1 * tm2 / Float64(2.0)
     w[2] = -tp1 * t * tm2 / Float64(2.0)
@@ -34,13 +35,13 @@ def _lagrange4_uniform(t: Float64) -> InlineArray[Float64, 4]:
 @always_inline
 def _lagrange4_nonuniform(
     z: Float64, z0: Float64, z1: Float64, z2: Float64, z3: Float64
-) -> InlineArray[Float64, 4]:
+) -> Array[Float64, 4]:
     """4-point cubic Lagrange weights on non-uniform vertical nodes (z0, z1, z2, z3)."""
     var dz0 = z - z0
     var dz1 = z - z1
     var dz2 = z - z2
     var dz3 = z - z3
-    var w = InlineArray[Float64, 4](uninitialized=True)
+    var w = Array[Float64, 4](uninitialized=True)
     w[0] = (dz1 * dz2 * dz3) / ((z0 - z1) * (z0 - z2) * (z0 - z3))
     w[1] = (dz0 * dz2 * dz3) / ((z1 - z0) * (z1 - z2) * (z1 - z3))
     w[2] = (dz0 * dz1 * dz3) / ((z2 - z0) * (z2 - z1) * (z2 - z3))
@@ -70,15 +71,15 @@ def py_trilinear_vec3_3d(
     var nj_ext = Int(py=meta[3])
     var ni_ext = Int(py=meta[4])
 
-    var ou_o = out_u_arr
-    var ov_o = out_v_arr
-    var ow_o = out_w_arr
-    var su_o = src_u_arr
-    var sv_o = src_v_arr
-    var sw_o = src_w_arr
-    var px_o = px_arr
-    var py_o = py_arr
-    var pz_o = pz_arr
+    var ou_o = _flat_numpy(out_u_arr)
+    var ov_o = _flat_numpy(out_v_arr)
+    var ow_o = _flat_numpy(out_w_arr)
+    var su_o = _flat_numpy(src_u_arr)
+    var sv_o = _flat_numpy(src_v_arr)
+    var sw_o = _flat_numpy(src_w_arr)
+    var px_o = _flat_numpy(px_arr)
+    var py_o = _flat_numpy(py_arr)
+    var pz_o = _flat_numpy(pz_arr)
 
     var out_u = from_numpy_array[DType.float64](ou_o)
     var out_v = from_numpy_array[DType.float64](ov_o)
@@ -186,12 +187,12 @@ def py_tricubic_batched_3d(
     var nj_ext = Int(py=meta[4])
     var ni_ext = Int(py=meta[5])
 
-    var out_o = out_arr
-    var src_o = src_arr
-    var px_o = px_arr
-    var py_o = py_arr
-    var pz_o = pz_arr
-    var zl_o = z_levels_arr
+    var out_o = _flat_numpy(out_arr)
+    var src_o = _flat_numpy(src_arr)
+    var px_o = _flat_numpy(px_arr)
+    var py_o = _flat_numpy(py_arr)
+    var pz_o = _flat_numpy(pz_arr)
+    var zl_o = _flat_numpy(z_levels_arr)
 
     var out = from_numpy_array[DType.float64](out_o)
     var src = from_numpy_array[DType.float64](src_o)
@@ -234,7 +235,7 @@ def py_tricubic_batched_3d(
                 var wy = _lagrange4_uniform(fy - Float64(iy))
 
                 var z_cubic = (iz >= 1) and (iz <= nk - 3)
-                var wz = InlineArray[Float64, 4](Float64(0.0))
+                var wz = Array[Float64, 4](fill=Float64(0.0))
                 var tz = fz - Float64(iz)
                 if z_cubic:
                     var z_phys = z_lev[iz] + tz * (z_lev[iz + 1] - z_lev[iz])
@@ -309,15 +310,15 @@ def py_tricubic_mono_3d(
     var nj_ext = Int(py=meta[3])
     var ni_ext = Int(py=meta[4])
 
-    var oc_o = out_cub_arr
-    var ol_o = out_lin_arr
-    var omi_o = out_min_arr
-    var oma_o = out_max_arr
-    var src_o = src_arr
-    var px_o = px_arr
-    var py_o = py_arr
-    var pz_o = pz_arr
-    var zl_o = z_levels_arr
+    var oc_o = _flat_numpy(out_cub_arr)
+    var ol_o = _flat_numpy(out_lin_arr)
+    var omi_o = _flat_numpy(out_min_arr)
+    var oma_o = _flat_numpy(out_max_arr)
+    var src_o = _flat_numpy(src_arr)
+    var px_o = _flat_numpy(px_arr)
+    var py_o = _flat_numpy(py_arr)
+    var pz_o = _flat_numpy(pz_arr)
+    var zl_o = _flat_numpy(z_levels_arr)
 
     var out_cub = from_numpy_array[DType.float64](oc_o)
     var out_lin = from_numpy_array[DType.float64](ol_o)
@@ -365,7 +366,7 @@ def py_tricubic_mono_3d(
                 var wy = _lagrange4_uniform(ty)
 
                 var z_cubic = (iz >= 1) and (iz <= nk - 3)
-                var wz = InlineArray[Float64, 4](Float64(0.0))
+                var wz = Array[Float64, 4](fill=Float64(0.0))
                 if z_cubic:
                     var z_phys = z_lev[iz] + tz * (z_lev[iz + 1] - z_lev[iz])
                     wz = _lagrange4_nonuniform(
@@ -478,17 +479,17 @@ def py_adz_traject(
     var ovdz_bin = Float64(py=meta[17])
     var n_bins = Int(py=meta[18])
 
-    var px_o = px_arr
-    var py_o = py_arr
-    var pz_o = pz_arr
-    var ua_o = u_arr_obj
-    var va_o = v_arr_obj
-    var wa_o = w_arr_obj
-    var ud_o = u_dep_ext_obj
-    var vd_o = v_dep_ext_obj
-    var wd_o = w_dep_ext_obj
-    var zl_o = z_lev_obj
-    var vs_o = vsearch_obj
+    var px_o = _flat_numpy(px_arr)
+    var py_o = _flat_numpy(py_arr)
+    var pz_o = _flat_numpy(pz_arr)
+    var ua_o = _flat_numpy(u_arr_obj)
+    var va_o = _flat_numpy(v_arr_obj)
+    var wa_o = _flat_numpy(w_arr_obj)
+    var ud_o = _flat_numpy(u_dep_ext_obj)
+    var vd_o = _flat_numpy(v_dep_ext_obj)
+    var wd_o = _flat_numpy(w_dep_ext_obj)
+    var zl_o = _flat_numpy(z_lev_obj)
+    var vs_o = _flat_numpy(vsearch_obj)
 
     var px = from_numpy_array[DType.float64](px_o)
     var py = from_numpy_array[DType.float64](py_o)
@@ -638,15 +639,15 @@ def py_adz_interp_traj_uv(
     var y_hi = Float64(py=meta[6])
     var z_hi = Float64(nk - 1)
 
-    var pxu_o = px_u_arr
-    var pyu_o = py_u_arr
-    var pzu_o = pz_u_arr
-    var pxv_o = px_v_arr
-    var pyv_o = py_v_arr
-    var pzv_o = pz_v_arr
-    var pxm_o = px_m_ext_arr
-    var pym_o = py_m_ext_arr
-    var pzm_o = pz_m_ext_arr
+    var pxu_o = _flat_numpy(px_u_arr)
+    var pyu_o = _flat_numpy(py_u_arr)
+    var pzu_o = _flat_numpy(pz_u_arr)
+    var pxv_o = _flat_numpy(px_v_arr)
+    var pyv_o = _flat_numpy(py_v_arr)
+    var pzv_o = _flat_numpy(pz_v_arr)
+    var pxm_o = _flat_numpy(px_m_ext_arr)
+    var pym_o = _flat_numpy(py_m_ext_arr)
+    var pzm_o = _flat_numpy(pz_m_ext_arr)
 
     var px_u = from_numpy_array[DType.float64](pxu_o)
     var py_u = from_numpy_array[DType.float64](pyu_o)

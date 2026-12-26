@@ -11,10 +11,12 @@
 # 4x4 source origins, cubic Lagrange weights, and optional 2x2 rotation.
 # Accumulation is float64. Parallelized over target points.
 
+from std.collections import Array, Span
+from std.math import max, min
 from max.algorithm import parallelize
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers
+from gem_mojo_kernels.common import _effective_workers, _flat_numpy
 
 
 @always_inline
@@ -23,8 +25,10 @@ def _idx4(p: Int, k: Int, j: Int, i: Int, nk: Int, nj: Int, ni: Int) -> Int:
 
 
 @always_inline
-def _bicubic_sample(
-    field: NDArray[DType.float64, ...],
+def _bicubic_sample[
+    ofield: Origin, //
+](
+    field: Span[Float64, ofield],
     panel: Int,
     k: Int,
     j0: Int,
@@ -42,12 +46,12 @@ def _bicubic_sample(
     ni: Int,
 ) -> Float64:
     var acc = Float64(0.0)
-    var wy = InlineArray[Float64, 4](uninitialized=True)
+    var wy = Array[Float64, 4](uninitialized=True)
     wy[0] = wy0
     wy[1] = wy1
     wy[2] = wy2
     wy[3] = wy3
-    var wx = InlineArray[Float64, 4](uninitialized=True)
+    var wx = Array[Float64, 4](uninitialized=True)
     wx[0] = wx0
     wx[1] = wx1
     wx[2] = wx2
@@ -84,15 +88,15 @@ def py_yyg_exchange_scalar(
     var ni = Int(py=meta[2])
     var n_pts = Int(py=meta[3])
 
-    var field_o = field_arr
-    var dp_o = dst_panel_arr
-    var dj_o = dst_j_arr
-    var di_o = dst_i_arr
-    var sp_o = src_panel_arr
-    var si_o = src_i0_arr
-    var sj_o = src_j0_arr
-    var wx_o = wx_arr
-    var wy_o = wy_arr
+    var field_o = _flat_numpy(field_arr)
+    var dp_o = _flat_numpy(dst_panel_arr)
+    var dj_o = _flat_numpy(dst_j_arr)
+    var di_o = _flat_numpy(dst_i_arr)
+    var sp_o = _flat_numpy(src_panel_arr)
+    var si_o = _flat_numpy(src_i0_arr)
+    var sj_o = _flat_numpy(src_j0_arr)
+    var wx_o = _flat_numpy(wx_arr)
+    var wy_o = _flat_numpy(wy_arr)
 
     var field = from_numpy_array[DType.float64](field_o)
     var dst_panel = from_numpy_array[DType.int32](dp_o)
@@ -172,20 +176,20 @@ def py_yyg_exchange_vector_uv(
     var ni = Int(py=meta[2])
     var n_pts = Int(py=meta[3])
 
-    var u_o = u_arr
-    var v_o = v_arr
-    var dp_o = dst_panel_arr
-    var dj_o = dst_j_arr
-    var di_o = dst_i_arr
-    var sp_o = src_panel_arr
-    var si_o = src_i0_arr
-    var sj_o = src_j0_arr
-    var wx_o = wx_arr
-    var wy_o = wy_arr
-    var s11_o = s11_arr
-    var s12_o = s12_arr
-    var s21_o = s21_arr
-    var s22_o = s22_arr
+    var u_o = _flat_numpy(u_arr)
+    var v_o = _flat_numpy(v_arr)
+    var dp_o = _flat_numpy(dst_panel_arr)
+    var dj_o = _flat_numpy(dst_j_arr)
+    var di_o = _flat_numpy(dst_i_arr)
+    var sp_o = _flat_numpy(src_panel_arr)
+    var si_o = _flat_numpy(src_i0_arr)
+    var sj_o = _flat_numpy(src_j0_arr)
+    var wx_o = _flat_numpy(wx_arr)
+    var wy_o = _flat_numpy(wy_arr)
+    var s11_o = _flat_numpy(s11_arr)
+    var s12_o = _flat_numpy(s12_arr)
+    var s21_o = _flat_numpy(s21_arr)
+    var s22_o = _flat_numpy(s22_arr)
 
     var u = from_numpy_array[DType.float64](u_o)
     var v = from_numpy_array[DType.float64](v_o)
@@ -271,16 +275,16 @@ def py_yyg_blend_scalar(
     var ni = Int(py=meta[2])
     var n_pts = Int(py=meta[3])
 
-    var dst_o = dst_arr
-    var src_o = src_arr
-    var dp_o = dst_panel_arr
-    var dj_o = dst_j_arr
-    var di_o = dst_i_arr
-    var sp_o = src_panel_arr
-    var si_o = src_i0_arr
-    var sj_o = src_j0_arr
-    var wx_o = wx_arr
-    var wy_o = wy_arr
+    var dst_o = _flat_numpy(dst_arr)
+    var src_o = _flat_numpy(src_arr)
+    var dp_o = _flat_numpy(dst_panel_arr)
+    var dj_o = _flat_numpy(dst_j_arr)
+    var di_o = _flat_numpy(dst_i_arr)
+    var sp_o = _flat_numpy(src_panel_arr)
+    var si_o = _flat_numpy(src_i0_arr)
+    var sj_o = _flat_numpy(src_j0_arr)
+    var wx_o = _flat_numpy(wx_arr)
+    var wy_o = _flat_numpy(wy_arr)
 
     var dst = from_numpy_array[DType.float64](dst_o)
     var src = from_numpy_array[DType.float64](src_o)

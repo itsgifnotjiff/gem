@@ -10,10 +10,16 @@
 # All accumulation is DType.float64. Parallelization is over (k, j) or j.
 
 from max.algorithm import parallelize
-from std.math import exp, log
+from std.math import exp, log, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import CAPPA, GRAV, RGASD, _effective_workers
+from gem_mojo_kernels.common import (
+    CAPPA,
+    GRAV,
+    RGASD,
+    _effective_workers,
+    _flat_numpy,
+)
 
 
 @always_inline
@@ -84,36 +90,36 @@ def py_fislp_rhs(
     var bar1 = Float64(py=meta[8])
     var hydrostatic = Int(py=meta[9]) != 0
 
-    var ru_o = ru_arr
-    var rv_o = rv_arr
-    var rc_o = rc_arr
-    var rt_o = rt_arr
-    var rw_o = rw_arr
-    var rf_o = rf_arr
-    var u_o = u_arr
-    var v_o = v_arr
-    var w_o = w_arr
-    var t_o = t_arr
-    var zd_o = zd_arr
-    var s_o = s_arr
-    var sl_o = sl_arr
-    var q_o = q_arr
-    var fip_o = fip_arr
-    var mu_o = mu_arr
-    var bm_o = bm_arr
-    var cm_o = cm_arr
-    var idzm_o = idzm_arr
-    var dbm_o = dbm_arr
-    var dcm_o = dcm_arr
-    var wpM_o = wpM_arr
-    var wmM_o = wmM_arr
-    var wpC_o = wpC_arr
-    var wmC_o = wmC_arr
-    var wps_o = wps_arr
-    var wms_o = wms_arr
-    var wpt_o = wpt_arr
-    var wmt_o = wmt_arr
-    var oz_o = oz_arr
+    var ru_o = _flat_numpy(ru_arr)
+    var rv_o = _flat_numpy(rv_arr)
+    var rc_o = _flat_numpy(rc_arr)
+    var rt_o = _flat_numpy(rt_arr)
+    var rw_o = _flat_numpy(rw_arr)
+    var rf_o = _flat_numpy(rf_arr)
+    var u_o = _flat_numpy(u_arr)
+    var v_o = _flat_numpy(v_arr)
+    var w_o = _flat_numpy(w_arr)
+    var t_o = _flat_numpy(t_arr)
+    var zd_o = _flat_numpy(zd_arr)
+    var s_o = _flat_numpy(s_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var q_o = _flat_numpy(q_arr)
+    var fip_o = _flat_numpy(fip_arr)
+    var mu_o = _flat_numpy(mu_arr)
+    var bm_o = _flat_numpy(bm_arr)
+    var cm_o = _flat_numpy(cm_arr)
+    var idzm_o = _flat_numpy(idzm_arr)
+    var dbm_o = _flat_numpy(dbm_arr)
+    var dcm_o = _flat_numpy(dcm_arr)
+    var wpM_o = _flat_numpy(wpM_arr)
+    var wmM_o = _flat_numpy(wmM_arr)
+    var wpC_o = _flat_numpy(wpC_arr)
+    var wmC_o = _flat_numpy(wmC_arr)
+    var wps_o = _flat_numpy(wps_arr)
+    var wms_o = _flat_numpy(wms_arr)
+    var wpt_o = _flat_numpy(wpt_arr)
+    var wmt_o = _flat_numpy(wmt_arr)
+    var oz_o = _flat_numpy(oz_arr)
 
     var ru = from_numpy_array[DType.float64](ru_o)
     var rv = from_numpy_array[DType.float64](rv_o)
@@ -306,24 +312,24 @@ def py_fislp_pre(
     var bar1 = Float64(py=meta[12])
     var cssp = Float64(py=meta[13])
 
-    var rp_o = rp_arr
-    var rto_o = rt_out_arr
-    var rfo_o = rf_out_arr
-    var ru_o = ru_arr
-    var rv_o = rv_arr
-    var rc_o = rc_arr
-    var rt_o = rt_arr
-    var rw_o = rw_arr
-    var rf_o = rf_arr
-    var fis0_o = fis0_arr
-    var wpA_o = wpA_arr
-    var wmA_o = wmA_arr
-    var oz_o = oz_arr
-    var idzm_o = idzm_arr
-    var wpm_o = wpm_arr
-    var wmm_o = wmm_arr
-    var wps_o = wps_arr
-    var wms_o = wms_arr
+    var rp_o = _flat_numpy(rp_arr)
+    var rto_o = _flat_numpy(rt_out_arr)
+    var rfo_o = _flat_numpy(rf_out_arr)
+    var ru_o = _flat_numpy(ru_arr)
+    var rv_o = _flat_numpy(rv_arr)
+    var rc_o = _flat_numpy(rc_arr)
+    var rt_o = _flat_numpy(rt_arr)
+    var rw_o = _flat_numpy(rw_arr)
+    var rf_o = _flat_numpy(rf_arr)
+    var fis0_o = _flat_numpy(fis0_arr)
+    var wpA_o = _flat_numpy(wpA_arr)
+    var wmA_o = _flat_numpy(wmA_arr)
+    var oz_o = _flat_numpy(oz_arr)
+    var idzm_o = _flat_numpy(idzm_arr)
+    var wpm_o = _flat_numpy(wpm_arr)
+    var wmm_o = _flat_numpy(wmm_arr)
+    var wps_o = _flat_numpy(wps_arr)
+    var wms_o = _flat_numpy(wms_arr)
 
     var rp = from_numpy_array[DType.float64](rp_o)
     var rt_out = from_numpy_array[DType.float64](rto_o)
@@ -519,41 +525,41 @@ def py_fislp_nli(
     var bar1 = Float64(py=meta[10])
     var cssp = Float64(py=meta[11])
 
-    var nu_o = nu_arr
-    var nv_o = nv_arr
-    var nt_o = nt_arr
-    var nc_o = nc_arr
-    var nw_o = nw_arr
-    var nf_o = nf_arr
-    var rhs_o = rhs_arr
-    var t_o = t_arr
-    var zd_o = zd_arr
-    var s_o = s_arr
-    var sl_o = sl_arr
-    var q_o = q_arr
-    var fip_o = fip_arr
-    var mu_o = mu_arr
-    var prc_o = pre_rc_arr
-    var bm_o = bm_arr
-    var cm_o = cm_arr
-    var bzz_o = bzz_arr
-    var idzm_o = idzm_arr
-    var idzt_o = idzt_arr
-    var dbm_o = dbm_arr
-    var dcm_o = dcm_arr
-    var wpM_o = wpM_arr
-    var wmM_o = wmM_arr
-    var wpm_o = wpm_arr
-    var wmm_o = wmm_arr
-    var wpC_o = wpC_arr
-    var wmC_o = wmC_arr
-    var wpA_o = wpA_arr
-    var wmA_o = wmA_arr
-    var wps_o = wps_arr
-    var wms_o = wms_arr
-    var wpt_o = wpt_arr
-    var wmt_o = wmt_arr
-    var oz_o = oz_arr
+    var nu_o = _flat_numpy(nu_arr)
+    var nv_o = _flat_numpy(nv_arr)
+    var nt_o = _flat_numpy(nt_arr)
+    var nc_o = _flat_numpy(nc_arr)
+    var nw_o = _flat_numpy(nw_arr)
+    var nf_o = _flat_numpy(nf_arr)
+    var rhs_o = _flat_numpy(rhs_arr)
+    var t_o = _flat_numpy(t_arr)
+    var zd_o = _flat_numpy(zd_arr)
+    var s_o = _flat_numpy(s_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var q_o = _flat_numpy(q_arr)
+    var fip_o = _flat_numpy(fip_arr)
+    var mu_o = _flat_numpy(mu_arr)
+    var prc_o = _flat_numpy(pre_rc_arr)
+    var bm_o = _flat_numpy(bm_arr)
+    var cm_o = _flat_numpy(cm_arr)
+    var bzz_o = _flat_numpy(bzz_arr)
+    var idzm_o = _flat_numpy(idzm_arr)
+    var idzt_o = _flat_numpy(idzt_arr)
+    var dbm_o = _flat_numpy(dbm_arr)
+    var dcm_o = _flat_numpy(dcm_arr)
+    var wpM_o = _flat_numpy(wpM_arr)
+    var wmM_o = _flat_numpy(wmM_arr)
+    var wpm_o = _flat_numpy(wpm_arr)
+    var wmm_o = _flat_numpy(wmm_arr)
+    var wpC_o = _flat_numpy(wpC_arr)
+    var wmC_o = _flat_numpy(wmC_arr)
+    var wpA_o = _flat_numpy(wpA_arr)
+    var wmA_o = _flat_numpy(wmA_arr)
+    var wps_o = _flat_numpy(wps_arr)
+    var wms_o = _flat_numpy(wms_arr)
+    var wpt_o = _flat_numpy(wpt_arr)
+    var wmt_o = _flat_numpy(wmt_arr)
+    var oz_o = _flat_numpy(oz_arr)
 
     var nu = from_numpy_array[DType.float64](nu_o)
     var nv = from_numpy_array[DType.float64](nv_o)
@@ -862,39 +868,39 @@ def py_fislp_bac(
     var css = Float64(py=meta[13])
     var hydrostatic = Int(py=meta[14]) != 0
 
-    var u_o = u_arr
-    var v_o = v_arr
-    var w_o = w_arr
-    var t_o = t_arr
-    var zd_o = zd_arr
-    var s_o = s_arr
-    var q_o = q_arr
-    var gp_o = gp_arr
-    var lhs_o = lhs_arr
-    var ru_o = ru_arr
-    var rv_o = rv_arr
-    var rt_o = rt_arr
-    var rw_o = rw_arr
-    var rf_o = rf_arr
-    var nu_o = nu_arr
-    var nv_o = nv_arr
-    var nt_o = nt_arr
-    var nw_o = nw_arr
-    var nf_o = nf_arr
-    var sl_o = sl_arr
-    var fis0_o = fis0_arr
-    var bm_o = bm_arr
-    var cm_o = cm_arr
-    var bt_o = bt_arr
-    var ct_o = ct_arr
-    var dzt_o = dzt_arr
-    var idzt_o = idzt_arr
-    var dbt_o = dbt_arr
-    var dct_o = dct_arr
-    var wpt_o = wpt_arr
-    var wmt_o = wmt_arr
-    var wps_o = wps_arr
-    var wms_o = wms_arr
+    var u_o = _flat_numpy(u_arr)
+    var v_o = _flat_numpy(v_arr)
+    var w_o = _flat_numpy(w_arr)
+    var t_o = _flat_numpy(t_arr)
+    var zd_o = _flat_numpy(zd_arr)
+    var s_o = _flat_numpy(s_arr)
+    var q_o = _flat_numpy(q_arr)
+    var gp_o = _flat_numpy(gp_arr)
+    var lhs_o = _flat_numpy(lhs_arr)
+    var ru_o = _flat_numpy(ru_arr)
+    var rv_o = _flat_numpy(rv_arr)
+    var rt_o = _flat_numpy(rt_arr)
+    var rw_o = _flat_numpy(rw_arr)
+    var rf_o = _flat_numpy(rf_arr)
+    var nu_o = _flat_numpy(nu_arr)
+    var nv_o = _flat_numpy(nv_arr)
+    var nt_o = _flat_numpy(nt_arr)
+    var nw_o = _flat_numpy(nw_arr)
+    var nf_o = _flat_numpy(nf_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var fis0_o = _flat_numpy(fis0_arr)
+    var bm_o = _flat_numpy(bm_arr)
+    var cm_o = _flat_numpy(cm_arr)
+    var bt_o = _flat_numpy(bt_arr)
+    var ct_o = _flat_numpy(ct_arr)
+    var dzt_o = _flat_numpy(dzt_arr)
+    var idzt_o = _flat_numpy(idzt_arr)
+    var dbt_o = _flat_numpy(dbt_arr)
+    var dct_o = _flat_numpy(dct_arr)
+    var wpt_o = _flat_numpy(wpt_arr)
+    var wmt_o = _flat_numpy(wmt_arr)
+    var wps_o = _flat_numpy(wps_arr)
+    var wms_o = _flat_numpy(wms_arr)
 
     var u = from_numpy_array[DType.float64](u_o)
     var v = from_numpy_array[DType.float64](v_o)

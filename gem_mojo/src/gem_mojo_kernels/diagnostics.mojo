@@ -7,10 +7,16 @@
 # sequentially in k while vectorizing across contiguous i (100% coalesced).
 
 from max.algorithm import parallelize
-from std.math import exp
+from std.math import exp, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import RGASD, _effective_workers, _idx2, _idx3
+from gem_mojo_kernels.common import (
+    RGASD,
+    _effective_workers,
+    _idx2,
+    _idx3,
+    _flat_numpy,
+)
 
 
 def py_diag_fip_fislp(
@@ -40,20 +46,20 @@ def py_diag_fip_fislp(
     var tstr = Float64(py=meta[3])
     var hydrostatic = Int(py=meta[4]) != 0
 
-    var fip_o = fip_arr
-    var s_o = s_arr
-    var sl_o = sl_arr
-    var t_o = t_arr
-    var q_o = q_arr
-    var fis0_o = fis0_arr
-    var dzt_o = dz_t_arr
-    var dbt_o = dbdz_t_arr
-    var dct_o = dcdz_t_arr
-    var wps_o = wpstar_arr
-    var wms_o = wmstar_arr
-    var wpt_o = wp_t_arr
-    var wmt_o = wm_t_arr
-    var oz_o = onezero_arr
+    var fip_o = _flat_numpy(fip_arr)
+    var s_o = _flat_numpy(s_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var t_o = _flat_numpy(t_arr)
+    var q_o = _flat_numpy(q_arr)
+    var fis0_o = _flat_numpy(fis0_arr)
+    var dzt_o = _flat_numpy(dz_t_arr)
+    var dbt_o = _flat_numpy(dbdz_t_arr)
+    var dct_o = _flat_numpy(dcdz_t_arr)
+    var wps_o = _flat_numpy(wpstar_arr)
+    var wms_o = _flat_numpy(wmstar_arr)
+    var wpt_o = _flat_numpy(wp_t_arr)
+    var wmt_o = _flat_numpy(wm_t_arr)
+    var oz_o = _flat_numpy(onezero_arr)
 
     var fip = from_numpy_array[DType.float64](fip_o)
     var s = from_numpy_array[DType.float64](s_o)
@@ -143,17 +149,17 @@ def py_diag_mu_fislp(
     var nj = Int(py=meta[1])
     var ni = Int(py=meta[2])
 
-    var mu_o = mu_arr
-    var q_o = q_arr
-    var s_o = s_arr
-    var sl_o = sl_arr
-    var idzt_o = idz_t_arr
-    var dbt_o = dbdz_t_arr
-    var dct_o = dcdz_t_arr
-    var wps_o = wpstar_arr
-    var wms_o = wmstar_arr
-    var wpt_o = wp_t_arr
-    var wmt_o = wm_t_arr
+    var mu_o = _flat_numpy(mu_arr)
+    var q_o = _flat_numpy(q_arr)
+    var s_o = _flat_numpy(s_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var idzt_o = _flat_numpy(idz_t_arr)
+    var dbt_o = _flat_numpy(dbdz_t_arr)
+    var dct_o = _flat_numpy(dcdz_t_arr)
+    var wps_o = _flat_numpy(wpstar_arr)
+    var wms_o = _flat_numpy(wmstar_arr)
+    var wpt_o = _flat_numpy(wp_t_arr)
+    var wmt_o = _flat_numpy(wm_t_arr)
 
     var mu = from_numpy_array[DType.float64](mu_o)
     var q = from_numpy_array[DType.float64](q_o)

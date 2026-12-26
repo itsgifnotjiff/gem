@@ -2,10 +2,10 @@
 # and FISL-P Charney-Phillips vertical coordinate arrays (set_zeta.F90).
 
 from max.algorithm import parallelize
-from std.math import acos, cos, log, sin, tan
+from std.math import acos, cos, log, sin, tan, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers, _idx2
+from gem_mojo_kernels.common import _effective_workers, _idx2, _flat_numpy
 
 
 def py_build_horizontal_metrics(
@@ -39,19 +39,19 @@ def py_build_horizontal_metrics(
     var omega = Float64(py=meta[7])
     var spherical = Int(py=meta[8]) != 0
 
-    var x_o = x_arr
-    var xu_o = xu_arr
-    var y_o = y_arr
-    var yv_o = yv_arr
-    var cy_o = cy_arr
-    var cyv_o = cyv_arr
-    var idxm_o = inv_dx_m_arr
-    var idym_o = inv_dy_m_arr
-    var tyoa_o = tyoa_arr
-    var tyoav_o = tyoav_arr
-    var fu_o = fcor_u_arr
-    var fv_o = fcor_v_arr
-    var area_o = area_arr
+    var x_o = _flat_numpy(x_arr)
+    var xu_o = _flat_numpy(xu_arr)
+    var y_o = _flat_numpy(y_arr)
+    var yv_o = _flat_numpy(yv_arr)
+    var cy_o = _flat_numpy(cy_arr)
+    var cyv_o = _flat_numpy(cyv_arr)
+    var idxm_o = _flat_numpy(inv_dx_m_arr)
+    var idym_o = _flat_numpy(inv_dy_m_arr)
+    var tyoa_o = _flat_numpy(tyoa_arr)
+    var tyoav_o = _flat_numpy(tyoav_arr)
+    var fu_o = _flat_numpy(fcor_u_arr)
+    var fv_o = _flat_numpy(fcor_v_arr)
+    var area_o = _flat_numpy(area_arr)
 
     var x = from_numpy_array[DType.float64](x_o)
     var xu = from_numpy_array[DType.float64](xu_o)
@@ -158,34 +158,34 @@ def py_build_vertical_grid_fislp(
     var pref = Float64(py=meta[3])
     var autobar = Int(py=meta[4]) != 0
 
-    var hyb_o = hyb_arr
-    var am_o = a_m_arr
-    var bm_o = b_m_arr
-    var at_o = a_t_arr
-    var bt_o = b_t_arr
-    var zm_o = z_m_arr
-    var zt_o = z_t_arr
-    var zx_o = z_x_arr
-    var dzm_o = dz_m_arr
-    var dzt_o = dz_t_arr
-    var idzm_o = idz_m_arr
-    var idzt_o = idz_t_arr
-    var dbm_o = dbdz_m_arr
-    var dbt_o = dbdz_t_arr
-    var wpm_o = wp_m_arr
-    var wmm_o = wm_m_arr
-    var wpt_o = wp_t_arr
-    var wmt_o = wm_t_arr
-    var wpM_o = wp_M_arr
-    var wmM_o = wm_M_arr
-    var wpA_o = wp_A_arr
-    var wmA_o = wm_A_arr
-    var wpC_o = wp_C_arr
-    var wmC_o = wm_C_arr
-    var wps_o = wpstar_arr
-    var wms_o = wmstar_arr
-    var bzz_o = bzz_arr
-    var oz_o = onezero_arr
+    var hyb_o = _flat_numpy(hyb_arr)
+    var am_o = _flat_numpy(a_m_arr)
+    var bm_o = _flat_numpy(b_m_arr)
+    var at_o = _flat_numpy(a_t_arr)
+    var bt_o = _flat_numpy(b_t_arr)
+    var zm_o = _flat_numpy(z_m_arr)
+    var zt_o = _flat_numpy(z_t_arr)
+    var zx_o = _flat_numpy(z_x_arr)
+    var dzm_o = _flat_numpy(dz_m_arr)
+    var dzt_o = _flat_numpy(dz_t_arr)
+    var idzm_o = _flat_numpy(idz_m_arr)
+    var idzt_o = _flat_numpy(idz_t_arr)
+    var dbm_o = _flat_numpy(dbdz_m_arr)
+    var dbt_o = _flat_numpy(dbdz_t_arr)
+    var wpm_o = _flat_numpy(wp_m_arr)
+    var wmm_o = _flat_numpy(wm_m_arr)
+    var wpt_o = _flat_numpy(wp_t_arr)
+    var wmt_o = _flat_numpy(wm_t_arr)
+    var wpM_o = _flat_numpy(wp_M_arr)
+    var wmM_o = _flat_numpy(wm_M_arr)
+    var wpA_o = _flat_numpy(wp_A_arr)
+    var wmA_o = _flat_numpy(wm_A_arr)
+    var wpC_o = _flat_numpy(wp_C_arr)
+    var wmC_o = _flat_numpy(wm_C_arr)
+    var wps_o = _flat_numpy(wpstar_arr)
+    var wms_o = _flat_numpy(wmstar_arr)
+    var bzz_o = _flat_numpy(bzz_arr)
+    var oz_o = _flat_numpy(onezero_arr)
 
     var hyb = from_numpy_array[DType.float64](hyb_o)
     var a_m = from_numpy_array[DType.float64](am_o)

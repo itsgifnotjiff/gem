@@ -10,10 +10,11 @@
 # 5-point geom weights per row: (nj, 5) = [center, west, east, south, north].
 # Periodic wrap in i and j. All accumulation in float64.
 
+from std.math import max, min
 from max.algorithm import parallelize
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers, _idx3
+from gem_mojo_kernels.common import _effective_workers, _idx3, _flat_numpy
 
 
 @always_inline
@@ -40,9 +41,9 @@ def py_hzd_del2_periodic(
     var nj = Int(py=meta[1])
     var ni = Int(py=meta[2])
 
-    var out_o = out_arr
-    var in_o = in_arr
-    var geom_o = geom_arr
+    var out_o = _flat_numpy(out_arr)
+    var in_o = _flat_numpy(in_arr)
+    var geom_o = _flat_numpy(geom_arr)
 
     var out = from_numpy_array[DType.float64](out_o)
     var src = from_numpy_array[DType.float64](in_o)
@@ -104,11 +105,11 @@ def py_hzd_del2n_periodic(
     var dpwr = Int(py=meta[3])
     var niter = Int(py=meta[4])
 
-    var fld_o = field_arr
-    var tmp_o = temp_arr
-    var lap_o = lap_arr
-    var geom_o = geom_arr
-    var coef_o = coef_arr
+    var fld_o = _flat_numpy(field_arr)
+    var tmp_o = _flat_numpy(temp_arr)
+    var lap_o = _flat_numpy(lap_arr)
+    var geom_o = _flat_numpy(geom_arr)
+    var coef_o = _flat_numpy(coef_arr)
 
     var field = from_numpy_array[DType.float64](fld_o)
     var temp = from_numpy_array[DType.float64](tmp_o)
@@ -234,11 +235,11 @@ def py_vspng_apply(
     var niter = Int(py=meta[4])
     var riley = Int(py=meta[5]) != 0
 
-    var fld_o = field_arr
-    var lap_o = lap_arr
-    var geom_o = geom_arr
-    var coef_o = coef_arr
-    var w_o = weight_arr
+    var fld_o = _flat_numpy(field_arr)
+    var lap_o = _flat_numpy(lap_arr)
+    var geom_o = _flat_numpy(geom_arr)
+    var coef_o = _flat_numpy(coef_arr)
+    var w_o = _flat_numpy(weight_arr)
 
     var field = from_numpy_array[DType.float64](fld_o)
     var lap = from_numpy_array[DType.float64](lap_o)

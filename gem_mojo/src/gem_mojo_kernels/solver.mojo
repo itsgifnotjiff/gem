@@ -7,10 +7,11 @@
 # Parallelization: max.algorithm.parallelize over j (matvec) or (k, i) (Thomas),
 # with worker count capped by _effective_workers() (OMP_NUM_THREADS on PBS).
 
+from std.math import max, min
 from max.algorithm import parallelize
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers, _idx3
+from gem_mojo_kernels.common import _effective_workers, _idx3, _flat_numpy
 
 
 def py_matvec_p_periodic(
@@ -35,9 +36,9 @@ def py_matvec_p_periodic(
     var idx2 = inv_dx * inv_dx
     var idy2 = inv_dy * inv_dy
 
-    var ap_o = ap_arr
-    var p_o = p_arr
-    var lz_o = lz_arr
+    var ap_o = _flat_numpy(ap_arr)
+    var p_o = _flat_numpy(p_arr)
+    var lz_o = _flat_numpy(lz_arr)
 
     var ap = from_numpy_array[DType.float64](ap_o)
     var p = from_numpy_array[DType.float64](p_o)
@@ -109,15 +110,15 @@ def py_thomas_batch_y(
     var ni = Int(py=meta[2])
     var cyclic = Int(py=meta[3]) != 0
 
-    var sol_o = sol_arr
-    var rhs_o = rhs_arr
-    var a_o = a_arr
-    var b_o = b_arr
-    var c_o = c_arr
-    var cp_o = cp_arr
-    var dp_o = dp_arr
-    var y_o = y_arr
-    var z_o = z_arr
+    var sol_o = _flat_numpy(sol_arr)
+    var rhs_o = _flat_numpy(rhs_arr)
+    var a_o = _flat_numpy(a_arr)
+    var b_o = _flat_numpy(b_arr)
+    var c_o = _flat_numpy(c_arr)
+    var cp_o = _flat_numpy(cp_arr)
+    var dp_o = _flat_numpy(dp_arr)
+    var y_o = _flat_numpy(y_arr)
+    var z_o = _flat_numpy(z_arr)
 
     var sol = from_numpy_array[DType.float64](sol_o)
     var rhs = from_numpy_array[DType.float64](rhs_o)
