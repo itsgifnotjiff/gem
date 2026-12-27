@@ -1,0 +1,91 @@
+#!/bin/bash
+#PBS -N gem_mojo_hpc_full
+#PBS -l select=1:ncpus=32:mem=64gb
+# CPU select is the default. Override at submit time, for example:
+#   qsub -l select=1:ncpus=16:mem=32gb gem_mojo/hpc/run_hpc_full.pbs
+# GPU compute nodes (uncomment, or pass the same select via qsub -l):
+##PBS -l select=1:ncpus=32:ngpus=1:mem=64gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o gem_mojo_hpc_full.log
+
+# End-to-end Linux HPC PBS Pro validation + thread-scaling suite.
+# Optional qsub -v overrides:
+#   GRID=small|medium|gdps   ITERS=<int>   THREADS=1,4,8,16,32
+#   NCPUS=<int>              USE_GPU=0|1  BENCH_OUT=<dir>
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GEM_MOJO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="$(cd "${GEM_MOJO_ROOT}/.." && pwd)"
+
+cd "${PBS_O_WORKDIR:-${REPO_ROOT}}"
+if [[ ! -d "${REPO_ROOT}/validation" || ! -d "${GEM_MOJO_ROOT}/src" ]]; then
+    echo "ERROR: expected repository layout under ${REPO_ROOT}"
+    exit 1
+fi
+cd "${REPO_ROOT}"
+
+echo "=== GEM-Mojo HPC full validation + thread-scaling suite ==="
+echo "Host: $(hostname)"
+echo "Date: $(date -u)"
+echo "Repo: ${REPO_ROOT}"
+echo "PBS job: ${PBS_JOBID:-local}"
+echo "USE_GPU: ${USE_GPU:-0}"
+
+export PATH="${HOME}/.pixi/bin:${PATH}"
+command -v pixi >/dev/null 2>&1 || { echo "ERROR: pixi not found on PATH"; exit 1; }
+
+NCPUS="${NCPUS:-${PBS_NCPUS:-32}}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${NCPUS}}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-${OMP_NUM_THREADS}}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-${OMP_NUM_THREADS}}"
+export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-${OMP_NUM_THREADS}}"
+export PYTHONUNBUFFERED=1
+
+GRID="${GRID:-medium}"
+ITERS="${ITERS:-5}"
+THREADS="${THREADS:-1,4,8,16,32}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BENCH_OUT="${BENCH_OUT:-${GEM_MOJO_ROOT}/reports/hpc_${STAMP}}"
+mkdir -p "${BENCH_OUT}"
+
+echo "NCPUS=${NCPUS} OMP_NUM_THREADS=${OMP_NUM_THREADS}"
+echo "GRID=${GRID} ITERS=${ITERS} THREADS=${THREADS}"
+echo "BENCH_OUT=${BENCH_OUT}"
+
+echo "=== 1/4 validation harness (pixi run validate) ==="
+(
+    cd "${REPO_ROOT}/validation"
+    pixi run validate
+)
+
+echo "=== 2/4 build Mojo extensions ==="
+(
+    cd "${GEM_MOJO_ROOT}"
+    pixi run build-mojo-ext
+)
+
+echo "=== 3/4 gem_mojo Phase 1-7 pytest suite ==="
+(
+    cd "${GEM_MOJO_ROOT}"
+    pixi run test
+)
+
+echo "=== 4/4 thread-scaling benchmark ==="
+(
+    cd "${GEM_MOJO_ROOT}"
+    pixi run python scripts/bench_full_suite.py \
+        --grid "${GRID}" \
+        --threads "${THREADS}" \
+        --iters "${ITERS}" \
+        --out "${BENCH_OUT}"
+)
+
+if [[ ! -f "${BENCH_OUT}/bench_report.md" || ! -f "${BENCH_OUT}/bench_results.json" ]]; then
+    echo "ERROR: benchmark scoreboard missing under ${BENCH_OUT}"
+    exit 1
+fi
+
+echo "=== HPC FULL SUITE PASSED — scoreboard in ${BENCH_OUT} ==="

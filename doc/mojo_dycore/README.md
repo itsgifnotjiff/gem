@@ -73,6 +73,12 @@ GEM 5.2 contains **two** complete dynamical core kernels selected by `Dynamics_K
 | [04_agent_roadmap.md](04_agent_roadmap.md) | Self-contained, chunked Work Packages (`Chunk 0.1` → `Chunk 7.3`) with exact Fortran & ecosystem references, tensor contracts, and acceptance tests | Project lead & autonomous coding agents |
 | [05_fislp_discrete_spec.md](05_fislp_discrete_spec.md) | Line-by-line discrete `FISL-P` equations, weights, boundary coefficients (`set_dync`), and back-substitution order (backed by `validation/gem_val/canonical/fislp_step.py`) | Numerics engineers, agents writing Mojo dycore kernels |
 | [06_rpnphy_mach_spec.md](06_rpnphy_mach_spec.md) | Scoped `GEM-MACH 3.2` `rpnphy` + `mach` operator-splitting order, per-process equations/units/conservation laws, and `boreal-solar`/`genphysx` handoffs | Atmospheric/AQ scientists, agents porting column physics & chemistry |
+| [07_parallel_cursor_playbook.md](07_parallel_cursor_playbook.md) | Batch 1 conflict-free parallel Cursor prompts (Phases 3–5) | Project lead & Cursor agents |
+| [08_parallel_cursor_batch2.md](08_parallel_cursor_batch2.md) | Batch 2 conflict-free parallel Cursor prompts (Mojo 1.2 audit, `dynstep`/`psadj`, `FISL-H`, coupling) | Project lead & Cursor agents |
+| [09_parallel_cursor_batch3.md](09_parallel_cursor_batch3.md) | Batch 3 conflict-free parallel Cursor prompts (profiling, HPC bench, GEM-MACH 3.2, colleague & GPU docs) | Project lead & Cursor agents |
+| [mojo12_preflight_audit.md](mojo12_preflight_audit.md) | Static Mojo 1.2 / MAX 26.7 pre-flight audit of all kernel files | Mojo/HPC engineers |
+| [10_colleague_onboarding_guide.md](10_colleague_onboarding_guide.md) | Colleague quickstart: Pixi setup, `gem-val` scorecards, canonical runs, `boreal-io` FST ingest, custom column physics/chem | ECCC scientists & collaborators |
+| [11_max_gpu_migration_guide.md](11_max_gpu_migration_guide.md) | Blueprint for lifting CPU Mojo 1.2 kernels to MAX GPU `@compiler.register` custom ops (`LayoutTensor`, `DeviceContext`) | GPU/MAX performance engineers |
 
 ---
 
