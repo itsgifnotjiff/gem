@@ -62,7 +62,16 @@ if [[ -n "${CANDIDATE_DIR:-}" && -d "${CANDIDATE_DIR}" ]]; then
             --candidate "${CANDIDATE_DIR}" \
             --out "${OUT_DIR}"
     )
-    python3 "${GEM_MOJO_ROOT}/scripts/check_sterile.py" --paths "${OUT_DIR}"
+else
+    echo "=== Running gem_mojo on Fortran golden inputs and comparing ==="
+    (
+        cd "${GEM_MOJO_ROOT}"
+        pixi run python scripts/run_mojo_from_golden.py \
+            --golden "${GEM_VAL_DUMP_DIR}" \
+            --candidate-out "${GEM_VAL_DUMP_DIR}_mojo_cand" \
+            --report-out "${OUT_DIR}"
+    )
 fi
+python3 "${GEM_MOJO_ROOT}/scripts/check_sterile.py" --paths "${OUT_DIR}"
 
 echo "=== STAGE 2 COMPLETE ==="

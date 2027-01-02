@@ -45,13 +45,15 @@ def _as_f64_3d(arr: Array, name: str) -> Array:
 
 
 def _lz_gemv(lz: Array, field: Array) -> Array:
-    """Apply (nk, nk) L_z independently at every horizontal column of field."""
-    return np.einsum("km,mji->kji", lz, field, optimize=False)
+    """Apply (nk, nk) L_z independently at every horizontal column of field via BLAS matmul."""
+    nk, nj, ni = field.shape
+    return (lz @ field.reshape(nk, nj * ni)).reshape(nk, nj, ni)
 
 
 def _mode_gemv(evec: Array, field: Array) -> Array:
-    """Apply (nk, nk) vertical eigenvectors to a (nk, nj, ni) field."""
-    return np.einsum("km,mji->kji", evec, field, optimize=False)
+    """Apply (nk, nk) vertical eigenvectors to a (nk, nj, ni) field via BLAS matmul."""
+    nk, nj, ni = field.shape
+    return (evec @ field.reshape(nk, nj * ni)).reshape(nk, nj, ni)
 
 
 def _kernel(name: str) -> Optional[Any]:

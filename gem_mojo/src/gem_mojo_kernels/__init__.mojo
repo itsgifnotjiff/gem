@@ -46,6 +46,13 @@ from gem_mojo_kernels.fislh import (
     py_matvec_hlt_15pt_periodic,
     py_fislh_vertical_metrics,
 )
+from gem_mojo_kernels.gpu_kernels import (
+    py_gpu_available,
+    py_gpu_diag_fip_fislp,
+    py_gpu_tricubic_batched_3d,
+    py_gpu_matvec_p_periodic,
+    py_gpu_matvec_hlt_15pt_periodic,
+)
 
 
 @export
@@ -82,6 +89,12 @@ def PyInit_gem_mojo_kernels() abi("C") -> PythonObject:
         # Phase 6.1-6.2: FISL-H height metrics & 15-point implicit stencil
         m.def_function[py_matvec_hlt_15pt_periodic]("matvec_hlt_15pt_periodic")
         m.def_function[py_fislh_vertical_metrics]("fislh_vertical_metrics")
+        # Stage 3: MAX 26.7 GPU kernels
+        m.def_function[py_gpu_available]("gpu_available")
+        m.def_function[py_gpu_diag_fip_fislp]("gpu_diag_fip_fislp")
+        m.def_function[py_gpu_tricubic_batched_3d]("gpu_tricubic_batched_3d")
+        m.def_function[py_gpu_matvec_p_periodic]("gpu_matvec_p_periodic")
+        m.def_function[py_gpu_matvec_hlt_15pt_periodic]("gpu_matvec_hlt_15pt_periodic")
         return m.finalize()
     except e:
         abort(String("Failed to initialize gem_mojo_kernels: ", e))
