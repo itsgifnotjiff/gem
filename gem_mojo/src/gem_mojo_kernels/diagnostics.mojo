@@ -6,12 +6,14 @@
 # Parallelization: across j rows via max.algorithm.parallelize, marching
 # sequentially in k while vectorizing across contiguous i (100% coalesced).
 
+from std.algorithm import vectorize
 from max.algorithm import parallelize
 from std.math import exp, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
 from gem_mojo_kernels.common import (
     RGASD,
+    SIMD_F64,
     _effective_workers,
     _idx2,
     _idx3,
@@ -76,12 +78,27 @@ def py_diag_fip_fislp(
     var wm_t = from_numpy_array[DType.float64](wmt_o)
     var onezero = from_numpy_array[DType.float64](oz_o)
 
+    var fip_p = fip.unsafe_ptr()
+    var s_p = s.unsafe_ptr()
+    var sl_p = sl.unsafe_ptr()
+    var t_p = t.unsafe_ptr()
+    var q_p = q.unsafe_ptr()
+    var fis0_p = fis0.unsafe_ptr()
+    var dzt_p = dz_t.unsafe_ptr()
+    var db_p = dbdz_t.unsafe_ptr()
+    var dc_p = dcdz_t.unsafe_ptr()
+    var wps_p = wpstar.unsafe_ptr()
+    var wms_p = wmstar.unsafe_ptr()
+    var wpt_p = wp_t.unsafe_ptr()
+    var wmt_p = wm_t.unsafe_ptr()
+    var oz_p = onezero.unsafe_ptr()
+
     var nworkers = min(_effective_workers(), max(1, nj))
 
     def row_work(jid: Int) {
-        imm fip, imm s, imm sl, imm t, imm q, imm fis0,
-        imm dz_t, imm dbdz_t, imm dcdz_t, imm wpstar, imm wmstar,
-        imm wp_t, imm wm_t, imm onezero,
+        imm fip_p, imm s_p, imm sl_p, imm t_p, imm q_p, imm fis0_p,
+        imm dzt_p, imm db_p, imm dc_p, imm wps_p, imm wms_p,
+        imm wpt_p, imm wmt_p, imm oz_p,
         imm nk, imm nj, imm ni, imm nworkers, imm tstr, imm hydrostatic
     }:
         var chunk = (nj + nworkers - 1) // nworkers
@@ -91,39 +108,82 @@ def py_diag_fip_fislp(
         for j in range(j0, j1):
             var row_off = j * ni
             var srf_base = nk * plane + row_off
-            for i in range(ni):
-                fip[srf_base + i] = fis0[row_off + i]
+
+            def init_srf[w: Int](i: Int) {imm fip_p, imm fis0_p, imm srf_base, imm row_off}:
+                fip_p.unsafe_store(srf_base + i, fis0_p.unsafe_load[width=w](row_off + i))
+
+            vectorize[SIMD_F64](ni, init_srf)
 
             for k_rev in range(nk):
                 var k = nk - 1 - k_rev
                 var km = k - 1 if k > 0 else 0
-                var w1 = RGASD * dz_t[k]
-                var db = dbdz_t[k]
-                var dc = dcdz_t[k]
+                var w1 = RGASD * dzt_p[unsafe_offset=k]
+                var db = db_p[unsafe_offset=k]
+                var dc = dc_p[unsafe_offset=k]
                 var k_base = k * plane + row_off
                 var kp1_base = (k + 1) * plane + row_off
                 if hydrostatic:
-                    for i in range(ni):
-                        var metric = Float64(1.0) + db * s[row_off + i] + dc * sl[row_off + i]
-                        fip[k_base + i] = fip[kp1_base + i] + w1 * (t[k_base + i] * metric - tstr)
+                    def hydro_vec[w: Int](i: Int) {
+                        imm fip_p, imm s_p, imm sl_p, imm t_p,
+                        imm k_base, imm kp1_base, imm row_off,
+                        imm w1, imm db, imm dc, imm tstr
+                    }:
+                        var metric = (
+                            SIMD[DType.float64, w](1.0)
+                            + SIMD[DType.float64, w](db) * s_p.unsafe_load[width=w](row_off + i)
+                            + SIMD[DType.float64, w](dc) * sl_p.unsafe_load[width=w](row_off + i)
+                        )
+                        var val = (
+                            fip_p.unsafe_load[width=w](kp1_base + i)
+                            + SIMD[DType.float64, w](w1)
+                            * (t_p.unsafe_load[width=w](k_base + i) * metric - SIMD[DType.float64, w](tstr))
+                        )
+                        fip_p.unsafe_store(k_base + i, val)
+
+                    vectorize[SIMD_F64](ni, hydro_vec)
                 else:
                     var km_base = km * plane + row_off
-                    var wps = wpstar[k]
-                    var wms = wmstar[k]
-                    var wpt = wp_t[k]
-                    var wmt = wm_t[k] * onezero[k]
-                    for i in range(ni):
-                        var qk = q[k_base + i]
-                        var qkp1 = q[kp1_base + i]
-                        var qkm = q[km_base + i]
-                        var qbar = wps * qkp1 + wms * Float64(0.5) * (qk + qkm)
-                        qbar = wpt * qbar + wmt * qk
-                        var metric = Float64(1.0) + db * s[row_off + i] + dc * sl[row_off + i]
-                        fip[k_base + i] = fip[kp1_base + i] + w1 * (
-                            t[k_base + i] * exp(-qbar) * metric - tstr
+                    var wps = wps_p[unsafe_offset=k]
+                    var wms = wms_p[unsafe_offset=k]
+                    var wpt = wpt_p[unsafe_offset=k]
+                    var wmt = wmt_p[unsafe_offset=k] * oz_p[unsafe_offset=k]
+
+                    def nh_vec[w: Int](i: Int) {
+                        imm fip_p, imm s_p, imm sl_p, imm t_p, imm q_p,
+                        imm k_base, imm kp1_base, imm km_base, imm row_off,
+                        imm w1, imm db, imm dc, imm tstr,
+                        imm wps, imm wms, imm wpt, imm wmt
+                    }:
+                        var qk = q_p.unsafe_load[width=w](k_base + i)
+                        var qkp1 = q_p.unsafe_load[width=w](kp1_base + i)
+                        var qkm = q_p.unsafe_load[width=w](km_base + i)
+                        var qbar = (
+                            SIMD[DType.float64, w](wps) * qkp1
+                            + SIMD[DType.float64, w](wms * 0.5) * (qk + qkm)
                         )
+                        qbar = SIMD[DType.float64, w](wpt) * qbar + SIMD[DType.float64, w](wmt) * qk
+                        var metric = (
+                            SIMD[DType.float64, w](1.0)
+                            + SIMD[DType.float64, w](db) * s_p.unsafe_load[width=w](row_off + i)
+                            + SIMD[DType.float64, w](dc) * sl_p.unsafe_load[width=w](row_off + i)
+                        )
+                        var val = (
+                            fip_p.unsafe_load[width=w](kp1_base + i)
+                            + SIMD[DType.float64, w](w1)
+                            * (t_p.unsafe_load[width=w](k_base + i) * exp(-qbar) * metric - SIMD[DType.float64, w](tstr))
+                        )
+                        fip_p.unsafe_store(k_base + i, val)
+
+                    vectorize[SIMD_F64](ni, nh_vec)
 
     parallelize(row_work, nworkers)
+    var _keep = (
+        len(fip) + len(s) + len(sl) + len(t) + len(q) + len(fis0)
+        + len(dz_t) + len(dbdz_t) + len(dcdz_t) + len(wpstar) + len(wmstar)
+        + len(wp_t) + len(wm_t) + len(onezero)
+    )
+    if _keep < 0:
+        raise Error("py_diag_fip_fislp: impossible span length")
     return PythonObject(None)
 
 
@@ -173,11 +233,23 @@ def py_diag_mu_fislp(
     var wp_t = from_numpy_array[DType.float64](wpt_o)
     var wm_t = from_numpy_array[DType.float64](wmt_o)
 
+    var mu_p = mu.unsafe_ptr()
+    var q_p = q.unsafe_ptr()
+    var s_p = s.unsafe_ptr()
+    var sl_p = sl.unsafe_ptr()
+    var idz_p = idz_t.unsafe_ptr()
+    var db_p = dbdz_t.unsafe_ptr()
+    var dc_p = dcdz_t.unsafe_ptr()
+    var wps_p = wpstar.unsafe_ptr()
+    var wms_p = wmstar.unsafe_ptr()
+    var wpt_p = wp_t.unsafe_ptr()
+    var wmt_p = wm_t.unsafe_ptr()
+
     var nworkers = min(_effective_workers(), max(1, nk * nj))
 
     def slice_work(wid: Int) {
-        imm mu, imm q, imm s, imm sl, imm idz_t, imm dbdz_t, imm dcdz_t,
-        imm wpstar, imm wmstar, imm wp_t, imm wm_t,
+        imm mu_p, imm q_p, imm s_p, imm sl_p, imm idz_p, imm db_p, imm dc_p,
+        imm wps_p, imm wms_p, imm wpt_p, imm wmt_p,
         imm nk, imm nj, imm ni, imm nworkers
     }:
         var total = nk * nj
@@ -193,22 +265,43 @@ def py_diag_mu_fislp(
             var k_base = k * plane + row_off
             var kp1_base = (k + 1) * plane + row_off
             var km_base = km * plane + row_off
-            var idz = idz_t[k]
-            var db = dbdz_t[k]
-            var dc = dcdz_t[k]
-            var wps = wpstar[k]
-            var wms = wmstar[k]
-            var wpt = wp_t[k]
-            var wmt = wm_t[k]
-            for i in range(ni):
-                var w1 = Float64(1.0) + db * s[row_off + i] + dc * sl[row_off + i]
-                var qk = q[k_base + i]
-                var qkp1 = q[kp1_base + i]
-                var qkm = q[km_base + i]
-                var dqdz = idz * (qkp1 - qk) / w1
-                var qbar = wps * qkp1 + wms * Float64(0.5) * (qk + qkm)
-                qbar = wpt * qbar + wmt * qk
-                mu[k_base + i] = exp(qbar) * (dqdz + Float64(1.0)) - Float64(1.0)
+            var idz = idz_p[unsafe_offset=k]
+            var db = db_p[unsafe_offset=k]
+            var dc = dc_p[unsafe_offset=k]
+            var wps = wps_p[unsafe_offset=k]
+            var wms = wms_p[unsafe_offset=k]
+            var wpt = wpt_p[unsafe_offset=k]
+            var wmt = wmt_p[unsafe_offset=k]
+
+            def mu_vec[w: Int](i: Int) {
+                imm mu_p, imm q_p, imm s_p, imm sl_p,
+                imm k_base, imm kp1_base, imm km_base, imm row_off,
+                imm idz, imm db, imm dc, imm wps, imm wms, imm wpt, imm wmt
+            }:
+                var one = SIMD[DType.float64, w](1.0)
+                var w1 = (
+                    one
+                    + SIMD[DType.float64, w](db) * s_p.unsafe_load[width=w](row_off + i)
+                    + SIMD[DType.float64, w](dc) * sl_p.unsafe_load[width=w](row_off + i)
+                )
+                var qk = q_p.unsafe_load[width=w](k_base + i)
+                var qkp1 = q_p.unsafe_load[width=w](kp1_base + i)
+                var qkm = q_p.unsafe_load[width=w](km_base + i)
+                var dqdz = SIMD[DType.float64, w](idz) * (qkp1 - qk) / w1
+                var qbar = (
+                    SIMD[DType.float64, w](wps) * qkp1
+                    + SIMD[DType.float64, w](wms * 0.5) * (qk + qkm)
+                )
+                qbar = SIMD[DType.float64, w](wpt) * qbar + SIMD[DType.float64, w](wmt) * qk
+                mu_p.unsafe_store(k_base + i, exp(qbar) * (dqdz + one) - one)
+
+            vectorize[SIMD_F64](ni, mu_vec)
 
     parallelize(slice_work, nworkers)
+    var _keep = (
+        len(mu) + len(q) + len(s) + len(sl) + len(idz_t) + len(dbdz_t)
+        + len(dcdz_t) + len(wpstar) + len(wmstar) + len(wp_t) + len(wm_t)
+    )
+    if _keep < 0:
+        raise Error("py_diag_mu_fislp: impossible span length")
     return PythonObject(None)

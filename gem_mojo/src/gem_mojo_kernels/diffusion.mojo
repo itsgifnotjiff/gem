@@ -10,11 +10,18 @@
 # 5-point geom weights per row: (nj, 5) = [center, west, east, south, north].
 # Periodic wrap in i and j. All accumulation in float64.
 
+from std.algorithm import vectorize
 from std.math import max, min
+from std.memory import Pointer
 from max.algorithm import parallelize
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers, _idx3, _flat_numpy
+from gem_mojo_kernels.common import (
+    SIMD_F64,
+    _effective_workers,
+    _idx3,
+    _flat_numpy,
+)
 
 
 @always_inline
@@ -24,6 +31,77 @@ def _wrap(i: Int, n: Int) -> Int:
     if i >= n:
         return i - n
     return i
+
+
+@always_inline
+def _del2_row_5pt[
+    o_d: MutOrigin, o_s: MutOrigin, o_g: MutOrigin
+](
+    dst_p: Pointer[Float64, o_d],
+    src_p: Pointer[Float64, o_s],
+    geom_p: Pointer[Float64, o_g],
+    k_base: Int,
+    j: Int,
+    nj: Int,
+    ni: Int,
+):
+    """Apply 5-point periodic Laplacian on a single (k, j) row with SIMD."""
+    var jm1 = nj - 1 if j == 0 else j - 1
+    var jp1 = 0 if j == nj - 1 else j + 1
+    var g0 = j * 5
+    var gc = geom_p[unsafe_offset=g0]
+    var gw = geom_p[unsafe_offset=g0 + 1]
+    var ge = geom_p[unsafe_offset=g0 + 2]
+    var gs = geom_p[unsafe_offset=g0 + 3]
+    var gn = geom_p[unsafe_offset=g0 + 4]
+
+    var r_c = k_base + j * ni
+    var r_s = k_base + jm1 * ni
+    var r_n = k_base + jp1 * ni
+
+    if ni == 1:
+        dst_p[unsafe_offset=r_c] = (
+            (gc + gw + ge) * src_p[unsafe_offset=r_c]
+            + gs * src_p[unsafe_offset=r_s]
+            + gn * src_p[unsafe_offset=r_n]
+        )
+        return
+
+    # Peel i = 0 (periodic im1 = ni - 1)
+    dst_p[unsafe_offset=r_c] = (
+        gc * src_p[unsafe_offset=r_c]
+        + gw * src_p[unsafe_offset=r_c + ni - 1]
+        + ge * src_p[unsafe_offset=r_c + 1]
+        + gs * src_p[unsafe_offset=r_s]
+        + gn * src_p[unsafe_offset=r_n]
+    )
+
+    if ni > 2:
+        def vec_row[w: Int](ii: Int) {
+            imm dst_p, imm src_p, imm r_c, imm r_s, imm r_n,
+            imm gc, imm gw, imm ge, imm gs, imm gn
+        }:
+            var i = 1 + ii
+            var v = (
+                SIMD[DType.float64, w](gc) * src_p.unsafe_load[width=w](r_c + i)
+                + SIMD[DType.float64, w](gw) * src_p.unsafe_load[width=w](r_c + i - 1)
+                + SIMD[DType.float64, w](ge) * src_p.unsafe_load[width=w](r_c + i + 1)
+                + SIMD[DType.float64, w](gs) * src_p.unsafe_load[width=w](r_s + i)
+                + SIMD[DType.float64, w](gn) * src_p.unsafe_load[width=w](r_n + i)
+            )
+            dst_p.unsafe_store(r_c + i, v)
+
+        vectorize[SIMD_F64](ni - 2, vec_row)
+
+    # Peel i = ni - 1 (periodic ip1 = 0)
+    var il = ni - 1
+    dst_p[unsafe_offset=r_c + il] = (
+        gc * src_p[unsafe_offset=r_c + il]
+        + gw * src_p[unsafe_offset=r_c + il - 1]
+        + ge * src_p[unsafe_offset=r_c]
+        + gs * src_p[unsafe_offset=r_s + il]
+        + gn * src_p[unsafe_offset=r_n + il]
+    )
 
 
 def py_hzd_del2_periodic(
@@ -49,11 +127,17 @@ def py_hzd_del2_periodic(
     var src = from_numpy_array[DType.float64](in_o)
     var geom = from_numpy_array[DType.float64](geom_o)
 
+    var out_p = out.unsafe_ptr()
+    var src_p = src.unsafe_ptr()
+    var geom_p = geom.unsafe_ptr()
+
     var total = nk * nj
     var nworkers = min(_effective_workers(), max(1, total))
+    var plane = nj * ni
 
     def slice_work(wid: Int) {
-        imm out, imm src, imm geom, imm nk, imm nj, imm ni, imm total, imm nworkers
+        imm out_p, imm src_p, imm geom_p,
+        imm nk, imm nj, imm ni, imm plane, imm total, imm nworkers
     }:
         var chunk = (total + nworkers - 1) // nworkers
         var start = wid * chunk
@@ -61,26 +145,12 @@ def py_hzd_del2_periodic(
         for idx in range(start, end):
             var k = idx // nj
             var j = idx - k * nj
-            var jm1 = _wrap(j - 1, nj)
-            var jp1 = _wrap(j + 1, nj)
-            var g0 = j * 5
-            var gc = geom[g0]
-            var gw = geom[g0 + 1]
-            var ge = geom[g0 + 2]
-            var gs = geom[g0 + 3]
-            var gn = geom[g0 + 4]
-            for i in range(ni):
-                var im1 = _wrap(i - 1, ni)
-                var ip1 = _wrap(i + 1, ni)
-                out[_idx3(k, j, i, nj, ni)] = (
-                    gc * src[_idx3(k, j, i, nj, ni)]
-                    + gw * src[_idx3(k, j, im1, nj, ni)]
-                    + ge * src[_idx3(k, j, ip1, nj, ni)]
-                    + gs * src[_idx3(k, jm1, i, nj, ni)]
-                    + gn * src[_idx3(k, jp1, i, nj, ni)]
-                )
+            _del2_row_5pt(out_p, src_p, geom_p, k * plane, j, nj, ni)
 
     parallelize(slice_work, nworkers)
+    var _keep = len(out) + len(src) + len(geom)
+    if _keep < 0:
+        raise Error("py_hzd_del2_periodic: impossible span length")
     return PythonObject(None)
 
 
@@ -97,6 +167,8 @@ def py_hzd_del2n_periodic(
     In-place on `field`. `temp` must enter as a copy of `field` (Fortran c1).
     Matches hzd_exp_deln + hzd_exp5p: niter applications of dpwr = pwr/2
     successive 5-point steps with damping coefficient Hzd_coef (from Hzd_lnr).
+    Parallelizes once across independent vertical levels k so each (nj, ni)
+    plane stays cache-resident across all niter * dpwr sub-steps.
     meta = (nk, nj, ni, dpwr, niter)
     """
     var nk = Int(py=meta[0])
@@ -120,96 +192,64 @@ def py_hzd_del2n_periodic(
     if niter <= 0 or dpwr <= 0:
         return PythonObject(None)
 
-    var total = nk * nj
-    var nworkers = min(_effective_workers(), max(1, total))
-    var npts = nk * nj * ni
+    var fld_p = field.unsafe_ptr()
+    var tmp_p = temp.unsafe_ptr()
+    var lap_p = lap.unsafe_ptr()
+    var geom_p = geom.unsafe_ptr()
+    var coef_p = coef.unsafe_ptr()
 
-    def copy_ft(wid: Int) {imm field, imm temp, imm npts, imm nworkers}:
-        var chunk = (npts + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, npts)
-        for p in range(start, end):
-            field[p] = temp[p]
+    var plane = nj * ni
+    var nworkers = min(_effective_workers(), max(1, nk))
 
-    def diff_tf(wid: Int) {imm field, imm temp, imm npts, imm nworkers}:
-        var chunk = (npts + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, npts)
-        for p in range(start, end):
-            temp[p] = field[p] - temp[p]
-
-    def lap_from_temp(wid: Int) {
-        imm lap, imm temp, imm geom,
-        imm nk, imm nj, imm ni, imm total, imm nworkers
+    def level_work(wid: Int) {
+        imm fld_p, imm tmp_p, imm lap_p, imm geom_p, imm coef_p,
+        imm nk, imm nj, imm ni, imm plane, imm dpwr, imm niter, imm nworkers
     }:
-        var chunk = (total + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, total)
-        for idx in range(start, end):
-            var k = idx // nj
-            var j = idx - k * nj
-            var jm1 = _wrap(j - 1, nj)
-            var jp1 = _wrap(j + 1, nj)
-            var g0 = j * 5
-            var gc = geom[g0]
-            var gw = geom[g0 + 1]
-            var ge = geom[g0 + 2]
-            var gs = geom[g0 + 3]
-            var gn = geom[g0 + 4]
-            for i in range(ni):
-                var im1 = _wrap(i - 1, ni)
-                var ip1 = _wrap(i + 1, ni)
-                lap[_idx3(k, j, i, nj, ni)] = (
-                    gc * temp[_idx3(k, j, i, nj, ni)]
-                    + gw * temp[_idx3(k, j, im1, nj, ni)]
-                    + ge * temp[_idx3(k, j, ip1, nj, ni)]
-                    + gs * temp[_idx3(k, jm1, i, nj, ni)]
-                    + gn * temp[_idx3(k, jp1, i, nj, ni)]
-                )
+        var chunk = (nk + nworkers - 1) // nworkers
+        var k0 = wid * chunk
+        var k1 = min(k0 + chunk, nk)
+        for k in range(k0, k1):
+            var k_base = k * plane
+            var ck = coef_p[unsafe_offset=k]
+            for _iter in range(niter):
+                for mm in range(1, dpwr + 1):
+                    if mm == 1:
+                        def copy_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm k_base}:
+                            fld_p.unsafe_store(k_base + p, tmp_p.unsafe_load[width=w](k_base + p))
+                        vectorize[SIMD_F64](plane, copy_vec)
+                    else:
+                        def diff_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm k_base}:
+                            tmp_p.unsafe_store(
+                                k_base + p,
+                                fld_p.unsafe_load[width=w](k_base + p) - tmp_p.unsafe_load[width=w](k_base + p),
+                            )
+                        vectorize[SIMD_F64](plane, diff_vec)
 
-    def apply_last(wid: Int) {
-        imm field, imm temp, imm lap, imm coef,
-        imm nk, imm nj, imm ni, imm total, imm nworkers
-    }:
-        var chunk = (total + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, total)
-        for idx in range(start, end):
-            var k = idx // nj
-            var j = idx - k * nj
-            var ck = coef[k]
-            for i in range(ni):
-                var p = _idx3(k, j, i, nj, ni)
-                field[p] = field[p] + ck * lap[p]
-                temp[p] = field[p]
+                    for j in range(nj):
+                        _del2_row_5pt(lap_p, tmp_p, geom_p, k_base, j, nj, ni)
 
-    def apply_mid(wid: Int) {
-        imm field, imm temp, imm lap, imm coef,
-        imm nk, imm nj, imm ni, imm total, imm nworkers
-    }:
-        var chunk = (total + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, total)
-        for idx in range(start, end):
-            var k = idx // nj
-            var j = idx - k * nj
-            var ck = coef[k]
-            for i in range(ni):
-                var p = _idx3(k, j, i, nj, ni)
-                temp[p] = field[p] + ck * lap[p]
+                    if mm == dpwr:
+                        def last_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm lap_p, imm k_base, imm ck}:
+                            var v = (
+                                fld_p.unsafe_load[width=w](k_base + p)
+                                + SIMD[DType.float64, w](ck) * lap_p.unsafe_load[width=w](k_base + p)
+                            )
+                            fld_p.unsafe_store(k_base + p, v)
+                            tmp_p.unsafe_store(k_base + p, v)
+                        vectorize[SIMD_F64](plane, last_vec)
+                    else:
+                        def mid_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm lap_p, imm k_base, imm ck}:
+                            var v = (
+                                fld_p.unsafe_load[width=w](k_base + p)
+                                + SIMD[DType.float64, w](ck) * lap_p.unsafe_load[width=w](k_base + p)
+                            )
+                            tmp_p.unsafe_store(k_base + p, v)
+                        vectorize[SIMD_F64](plane, mid_vec)
 
-    for _iter in range(niter):
-        for mm in range(1, dpwr + 1):
-            if mm == 1:
-                parallelize(copy_ft, nworkers)
-            else:
-                parallelize(diff_tf, nworkers)
-            parallelize(lap_from_temp, nworkers)
-            if mm == dpwr:
-                parallelize(apply_last, nworkers)
-            else:
-                parallelize(apply_mid, nworkers)
-
+    parallelize(level_work, nworkers)
+    var _keep = len(field) + len(temp) + len(lap) + len(geom) + len(coef)
+    if _keep < 0:
+        raise Error("py_hzd_del2n_periodic: impossible span length")
     return PythonObject(None)
 
 
@@ -251,75 +291,64 @@ def py_vspng_apply(
     if nk_s <= 0:
         return PythonObject(None)
 
-    var total = nk_s * nj
-    var nworkers = min(_effective_workers(), max(1, total))
+    var fld_p = field.unsafe_ptr()
+    var lap_p = lap.unsafe_ptr()
+    var geom_p = geom.unsafe_ptr()
+    var coef_p = coef.unsafe_ptr()
+    var w_p = weight.unsafe_ptr()
+
+    var plane = nj * ni
+    var nworkers = min(_effective_workers(), max(1, nk_s))
 
     if riley:
         def riley_work(wid: Int) {
-            imm field, imm weight, imm nj, imm ni, imm total, imm nworkers
+            imm fld_p, imm w_p, imm nk_s, imm plane, imm nworkers
         }:
-            var chunk = (total + nworkers - 1) // nworkers
-            var start = wid * chunk
-            var end = min(start + chunk, total)
-            for idx in range(start, end):
-                var k = idx // nj
-                var j = idx - k * nj
-                var wk = weight[k]
-                for i in range(ni):
-                    var p = _idx3(k, j, i, nj, ni)
-                    field[p] = field[p] * wk
+            var chunk = (nk_s + nworkers - 1) // nworkers
+            var k0 = wid * chunk
+            var k1 = min(k0 + chunk, nk_s)
+            for k in range(k0, k1):
+                var k_base = k * plane
+                var wk = w_p[unsafe_offset=k]
+                def scale_vec[w: Int](p: Int) {imm fld_p, imm k_base, imm wk}:
+                    fld_p.unsafe_store(
+                        k_base + p,
+                        fld_p.unsafe_load[width=w](k_base + p) * SIMD[DType.float64, w](wk),
+                    )
+                vectorize[SIMD_F64](plane, scale_vec)
+
         parallelize(riley_work, nworkers)
+        var _keep_r = len(field) + len(weight)
+        if _keep_r < 0:
+            raise Error("py_vspng_apply: impossible span length")
         return PythonObject(None)
 
     if niter <= 0:
         return PythonObject(None)
 
-    def lap_from_field(wid: Int) {
-        imm lap, imm field, imm geom,
-        imm nj, imm ni, imm total, imm nworkers
+    def sponge_level_work(wid: Int) {
+        imm fld_p, imm lap_p, imm geom_p, imm coef_p,
+        imm nk_s, imm nj, imm ni, imm plane, imm niter, imm nworkers
     }:
-        var chunk = (total + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, total)
-        for idx in range(start, end):
-            var k = idx // nj
-            var j = idx - k * nj
-            var jm1 = _wrap(j - 1, nj)
-            var jp1 = _wrap(j + 1, nj)
-            var g0 = j * 5
-            var gc = geom[g0]
-            var gw = geom[g0 + 1]
-            var ge = geom[g0 + 2]
-            var gs = geom[g0 + 3]
-            var gn = geom[g0 + 4]
-            for i in range(ni):
-                var im1 = _wrap(i - 1, ni)
-                var ip1 = _wrap(i + 1, ni)
-                lap[_idx3(k, j, i, nj, ni)] = (
-                    gc * field[_idx3(k, j, i, nj, ni)]
-                    + gw * field[_idx3(k, j, im1, nj, ni)]
-                    + ge * field[_idx3(k, j, ip1, nj, ni)]
-                    + gs * field[_idx3(k, jm1, i, nj, ni)]
-                    + gn * field[_idx3(k, jp1, i, nj, ni)]
-                )
+        var chunk = (nk_s + nworkers - 1) // nworkers
+        var k0 = wid * chunk
+        var k1 = min(k0 + chunk, nk_s)
+        for k in range(k0, k1):
+            var k_base = k * plane
+            var ck = coef_p[unsafe_offset=k]
+            for _iter in range(niter):
+                for j in range(nj):
+                    _del2_row_5pt(lap_p, fld_p, geom_p, k_base, j, nj, ni)
+                def add_vec[w: Int](p: Int) {imm fld_p, imm lap_p, imm k_base, imm ck}:
+                    fld_p.unsafe_store(
+                        k_base + p,
+                        fld_p.unsafe_load[width=w](k_base + p)
+                        + SIMD[DType.float64, w](ck) * lap_p.unsafe_load[width=w](k_base + p),
+                    )
+                vectorize[SIMD_F64](plane, add_vec)
 
-    def apply_sponge(wid: Int) {
-        imm field, imm lap, imm coef,
-        imm nj, imm ni, imm total, imm nworkers
-    }:
-        var chunk = (total + nworkers - 1) // nworkers
-        var start = wid * chunk
-        var end = min(start + chunk, total)
-        for idx in range(start, end):
-            var k = idx // nj
-            var j = idx - k * nj
-            var ck = coef[k]
-            for i in range(ni):
-                var p = _idx3(k, j, i, nj, ni)
-                field[p] = field[p] + ck * lap[p]
-
-    for _iter in range(niter):
-        parallelize(lap_from_field, nworkers)
-        parallelize(apply_sponge, nworkers)
-
+    parallelize(sponge_level_work, nworkers)
+    var _keep = len(field) + len(lap) + len(geom) + len(coef)
+    if _keep < 0:
+        raise Error("py_vspng_apply: impossible span length")
     return PythonObject(None)

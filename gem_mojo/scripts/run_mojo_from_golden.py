@@ -11,6 +11,7 @@ and runs `compare_fortran_golden.py` to produce sterile Markdown + JSON reports.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Any, Sequence
@@ -34,24 +35,44 @@ def _load_raw_array(dump_dir: Path, name: str, shape: tuple[int, ...], dtype: st
     return np.ascontiguousarray(arr.reshape(shape), dtype=np.float64)
 
 
+def _load_grid_meta(dump_dir: Path) -> dict[str, float]:
+    meta_path = dump_dir / "grid_meta.json"
+    if not meta_path.is_file():
+        return {}
+    return {k: float(v) for k, v in json.loads(meta_path.read_text(encoding="utf-8")).items()}
+
+
 def run_mojo_rhs_from_golden(
     golden_rhs_dir: Path,
     candidate_rhs_dir: Path,
     hyb: np.ndarray | None = None,
-    inv_dx: float = 1.0e-3,
-    inv_dy: float = 1.0e-3,
-    b_a: float = 0.6,
-    tstr: float = 240.0,
+    inv_dx: float | None = None,
+    inv_dy: float | None = None,
+    b_a: float | None = None,
+    tstr: float | None = None,
 ) -> Path:
     """Run gem_mojo fislp_rhs on Fortran-dumped input tensors and write candidate fixture."""
     _ensure_paths()
+    from gem_mojo._mojo import mojo_available
     from gem_mojo.fislp import FISLPState, fislp_rhs
-    from gem_mojo.grid import build_vertical_grid_fislp, build_vertical_operators_fislp
+    if mojo_available():
+        from gem_mojo.grid import build_vertical_grid_fislp, build_vertical_operators_fislp
+    else:
+        from gem_val.canonical.grid_spec import (
+            build_vertical_grid_fislp,
+            build_vertical_operators_fislp,
+        )
     from gem_val.schema import FixtureBundle, FixtureManifest, NpzAdapter, TensorSpec, auto_load_fixture
 
     golden = auto_load_fixture(golden_rhs_dir)
     man = golden.manifest
     nk, nj, ni = int(man.nk), int(man.nj), int(man.ni)
+
+    meta = _load_grid_meta(golden_rhs_dir)
+    eff_inv_dx = float(inv_dx) if inv_dx is not None else meta.get("inv_dx", 1.0e-3)
+    eff_inv_dy = float(inv_dy) if inv_dy is not None else meta.get("inv_dy", 1.0e-3)
+    eff_b_a = float(b_a) if b_a is not None else meta.get("b_a", 0.6)
+    eff_tstr = float(tstr) if tstr is not None else meta.get("tstr", 240.0)
 
     # Load input state dumped alongside RHS outputs by tstpdyn.F90
     u = _load_raw_array(golden_rhs_dir, "ut1", (nk, nj, ni))
@@ -64,15 +85,17 @@ def run_mojo_rhs_from_golden(
     fis0 = _load_raw_array(golden_rhs_dir, "fis0", (nj, ni))
     q = _load_raw_array(golden_rhs_dir, "qt1", (nk + 1, nj, ni))
 
-    if hyb is None:
-        hyb_arr = np.geomspace(1.0e-2, 0.99, nk)
-    else:
+    if hyb is not None:
         hyb_arr = np.asarray(hyb, dtype=np.float64)
+    elif (golden_rhs_dir / "hyb_m.bin").is_file():
+        hyb_arr = _load_raw_array(golden_rhs_dir, "hyb_m", (nk,))
+    else:
+        hyb_arr = np.geomspace(1.0e-2, 0.99, nk)
 
     vg = build_vertical_grid_fislp(hyb_arr)
-    vops = build_vertical_operators_fislp(vg, dt=float(man.dt), b_a=b_a, hydrostatic=bool(man.hydrostatic))
+    vops = build_vertical_operators_fislp(vg, dt=float(man.dt), b_a=eff_b_a, hydrostatic=bool(man.hydrostatic))
     st = FISLPState(u=u, v=v, w=w, t=t, zd=zd, s=s, sl=sl, q=q, fis0=fis0)
-    rhs = fislp_rhs(st, vg, vops, inv_dx=inv_dx, inv_dy=inv_dy, tstr=tstr, hydrostatic=bool(man.hydrostatic))
+    rhs = fislp_rhs(st, vg, vops, inv_dx=eff_inv_dx, inv_dy=eff_inv_dy, tstr=eff_tstr, hydrostatic=bool(man.hydrostatic))
 
     arrays: dict[str, np.ndarray] = {
         "orhsu": rhs["ru"],
@@ -118,10 +141,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--golden", type=Path, required=True, help="Fortran golden dump directory (root or rhs/)")
     p.add_argument("--candidate-out", type=Path, required=True, help="Directory to write gem_mojo candidate fixture")
     p.add_argument("--report-out", type=Path, required=True, help="Output directory for sterile parity reports")
-    p.add_argument("--inv-dx", type=float, default=1.0e-3)
-    p.add_argument("--inv-dy", type=float, default=1.0e-3)
-    p.add_argument("--b-a", type=float, default=0.6)
-    p.add_argument("--tstr", type=float, default=240.0)
+    p.add_argument("--inv-dx", type=float, default=None)
+    p.add_argument("--inv-dy", type=float, default=None)
+    p.add_argument("--b-a", type=float, default=None)
+    p.add_argument("--tstr", type=float, default=None)
     return p
 
 

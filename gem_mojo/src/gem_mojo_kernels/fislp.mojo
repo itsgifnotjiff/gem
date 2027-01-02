@@ -9,6 +9,7 @@
 # Memory layout: row-major (nk, nj, ni) / (nk+1, nj, ni) / (nj, ni).
 # All accumulation is DType.float64. Parallelization is over (k, j) or j.
 
+from std.algorithm import vectorize
 from max.algorithm import parallelize
 from std.math import exp, log, max, min
 from std.python import PythonObject
@@ -17,6 +18,7 @@ from gem_mojo_kernels.common import (
     CAPPA,
     GRAV,
     RGASD,
+    SIMD_F64,
     _effective_workers,
     _flat_numpy,
 )
@@ -152,14 +154,45 @@ def py_fislp_rhs(
     var wm_t = from_numpy_array[DType.float64](wmt_o)
     var onezero = from_numpy_array[DType.float64](oz_o)
 
+    var ru_p = ru.unsafe_ptr()
+    var rv_p = rv.unsafe_ptr()
+    var rc_p = rc.unsafe_ptr()
+    var rt_p = rt.unsafe_ptr()
+    var rw_p = rw.unsafe_ptr()
+    var rf_p = rf.unsafe_ptr()
+    var u_p = u.unsafe_ptr()
+    var v_p = v.unsafe_ptr()
+    var w_p = w.unsafe_ptr()
+    var t_p = t.unsafe_ptr()
+    var zd_p = zd.unsafe_ptr()
+    var s_p = s.unsafe_ptr()
+    var sl_p = sl.unsafe_ptr()
+    var q_p = q.unsafe_ptr()
+    var fip_p = fip.unsafe_ptr()
+    var mu_p = mu.unsafe_ptr()
+    var bm_p = b_m.unsafe_ptr()
+    var cm_p = c_m.unsafe_ptr()
+    var idzm_p = idz_m.unsafe_ptr()
+    var dbm_p = dbdz_m.unsafe_ptr()
+    var dcm_p = dcdz_m.unsafe_ptr()
+    var wpM_p = wp_M.unsafe_ptr()
+    var wmM_p = wm_M.unsafe_ptr()
+    var wpC_p = wp_C.unsafe_ptr()
+    var wmC_p = wm_C.unsafe_ptr()
+    var wps_p = wpstar.unsafe_ptr()
+    var wms_p = wmstar.unsafe_ptr()
+    var wpt_p = wp_t.unsafe_ptr()
+    var wmt_p = wm_t.unsafe_ptr()
+    var oz_p = onezero.unsafe_ptr()
+
     var nworkers = min(_effective_workers(), max(1, nk * nj))
 
     def slice_work(wid: Int) {
-        imm ru, imm rv, imm rc, imm rt, imm rw, imm rf,
-        imm u, imm v, imm w, imm t, imm zd, imm s, imm sl, imm q,
-        imm fip, imm mu, imm b_m, imm c_m, imm idz_m, imm dbdz_m, imm dcdz_m,
-        imm wp_M, imm wm_M, imm wp_C, imm wm_C, imm wpstar, imm wmstar,
-        imm wp_t, imm wm_t, imm onezero,
+        imm ru_p, imm rv_p, imm rc_p, imm rt_p, imm rw_p, imm rf_p,
+        imm u_p, imm v_p, imm w_p, imm t_p, imm zd_p, imm s_p, imm sl_p, imm q_p,
+        imm fip_p, imm mu_p, imm bm_p, imm cm_p, imm idzm_p, imm dbm_p, imm dcm_p,
+        imm wpM_p, imm wmM_p, imm wpC_p, imm wmC_p, imm wps_p, imm wms_p,
+        imm wpt_p, imm wmt_p, imm oz_p,
         imm nk, imm nj, imm ni, imm nworkers,
         imm inv_dx, imm inv_dy, imm tstr, imm inv_t, imm beta, imm bar1,
         imm hydrostatic
@@ -169,6 +202,7 @@ def py_fislp_rhs(
         var start = wid * chunk
         var end = min(start + chunk, total)
         var plane = nj * ni
+        var inv_tstr = Float64(1.0) / tstr
         for idx in range(start, end):
             var k = idx // nj
             var j = idx - k * nj
@@ -184,91 +218,249 @@ def py_fislp_rhs(
             var k_base_p = k * plane + row_p
             var km_base_p = km * plane + row_p
             var k_base_m = k * plane + row_m
-            var wpM = wp_M[k]
-            var wmM = wm_M[k]
-            var wpC = wp_C[k]
-            var wmC = wm_C[k]
-            var wps = wpstar[k]
-            var wms = wmstar[k]
-            var wpt = wp_t[k]
-            var wmt = wm_t[k]
-            var oz = onezero[k]
-            var idzm = idz_m[k]
-            var dbm = dbdz_m[k]
-            var dcm = dcdz_m[k]
-            var bm = b_m[k]
-            var cm = c_m[k]
-            var bm1 = b_m[k + 1]
-            var cm1 = c_m[k + 1]
-            for i in range(ni):
-                var ip = _ip1(i, ni)
-                var im = _im1(i, ni)
+            var wpM = wpM_p[unsafe_offset=k]
+            var wmM = wmM_p[unsafe_offset=k]
+            var wpC = wpC_p[unsafe_offset=k]
+            var wmC = wmC_p[unsafe_offset=k]
+            var wps = wps_p[unsafe_offset=k]
+            var wms = wms_p[unsafe_offset=k]
+            var wpt = wpt_p[unsafe_offset=k]
+            var wmt = wmt_p[unsafe_offset=k]
+            var oz = oz_p[unsafe_offset=k]
+            var idzm = idzm_p[unsafe_offset=k]
+            var dbm = dbm_p[unsafe_offset=k]
+            var dcm = dcm_p[unsafe_offset=k]
+            var bm = bm_p[unsafe_offset=k]
+            var cm = cm_p[unsafe_offset=k]
+            var bm1 = bm_p[unsafe_offset=k + 1]
+            var cm1 = cm_p[unsafe_offset=k + 1]
+            var bmk = bm_p[unsafe_offset=km]
+            var cmk = cm_p[unsafe_offset=km]
 
-                var tz_ij = wpM * t[k_base + i] + wmM * t[km_base + i]
-                var tz_ip = wpM * t[k_base + ip] + wmM * t[km_base + ip]
-                var muz_ij = wpM * mu[k_base + i] + wmM * mu[km_base + i]
-                var muz_ip = wpM * mu[k_base + ip] + wmM * mu[km_base + ip]
+            def scalar_pt(i: Int, im: Int, ip: Int) {
+                imm ru_p, imm rv_p, imm rc_p, imm rt_p, imm rw_p, imm rf_p,
+                imm u_p, imm v_p, imm w_p, imm t_p, imm zd_p, imm s_p, imm sl_p, imm q_p,
+                imm fip_p, imm mu_p,
+                imm row, imm row_p, imm k_base, imm km_base, imm kp1_base,
+                imm k_base_p, imm km_base_p, imm k_base_m,
+                imm wpM, imm wmM, imm wpC, imm wmC, imm wps, imm wms,
+                imm wpt, imm wmt, imm oz, imm idzm, imm dbm, imm dcm,
+                imm bm, imm cm, imm bm1, imm cm1, imm bmk, imm cmk,
+                imm inv_dx, imm inv_dy, imm tstr, imm inv_tstr, imm inv_t,
+                imm beta, imm bar1, imm hydrostatic
+            }:
+                var ti = t_p[unsafe_offset=k_base + i]
+                var tkm = t_p[unsafe_offset=km_base + i]
+                var mui = mu_p[unsafe_offset=k_base + i]
+                var mukm = mu_p[unsafe_offset=km_base + i]
+                var tz_ij = wpM * ti + wmM * tkm
+                var tz_ip = wpM * t_p[unsafe_offset=k_base + ip] + wmM * t_p[unsafe_offset=km_base + ip]
+                var muz_ij = wpM * mui + wmM * mukm
+                var muz_ip = wpM * mu_p[unsafe_offset=k_base + ip] + wmM * mu_p[unsafe_offset=km_base + ip]
                 var t_u = Float64(0.5) * (tz_ij + tz_ip)
                 var mu_u = Float64(0.5) * (muz_ij + muz_ip)
-                var bspq_i = bm * s[row + i] + cm * sl[row + i] + q[k_base + i]
-                var bspq_ip = bm * s[row + ip] + cm * sl[row + ip] + q[k_base + ip]
-                ru[k_base + i] = inv_t * u[k_base + i] - beta * (
+                var si = s_p[unsafe_offset=row + i]
+                var sli = sl_p[unsafe_offset=row + i]
+                var bspq_i = bm * si + cm * sli + q_p[unsafe_offset=k_base + i]
+                var bspq_ip = bm * s_p[unsafe_offset=row + ip] + cm * sl_p[unsafe_offset=row + ip] + q_p[unsafe_offset=k_base + ip]
+                var fi_k = fip_p[unsafe_offset=k_base + i]
+                ru_p[unsafe_offset=k_base + i] = inv_t * u_p[unsafe_offset=k_base + i] - beta * (
                     RGASD * t_u * (bspq_ip - bspq_i) * inv_dx
-                    + (Float64(1.0) + mu_u) * (fip[k_base + ip] - fip[k_base + i]) * inv_dx
+                    + (Float64(1.0) + mu_u) * (fip_p[unsafe_offset=k_base + ip] - fi_k) * inv_dx
                 )
 
-                var tz_jp = wpM * t[k_base_p + i] + wmM * t[km_base_p + i]
-                var muz_jp = wpM * mu[k_base_p + i] + wmM * mu[km_base_p + i]
+                var tz_jp = wpM * t_p[unsafe_offset=k_base_p + i] + wmM * t_p[unsafe_offset=km_base_p + i]
+                var muz_jp = wpM * mu_p[unsafe_offset=k_base_p + i] + wmM * mu_p[unsafe_offset=km_base_p + i]
                 var t_v = Float64(0.5) * (tz_ij + tz_jp)
                 var mu_v = Float64(0.5) * (muz_ij + muz_jp)
-                var bspq_jp = bm * s[row_p + i] + cm * sl[row_p + i] + q[k_base_p + i]
-                rv[k_base + i] = inv_t * v[k_base + i] - beta * (
+                var bspq_jp = bm * s_p[unsafe_offset=row_p + i] + cm * sl_p[unsafe_offset=row_p + i] + q_p[unsafe_offset=k_base_p + i]
+                rv_p[unsafe_offset=k_base + i] = inv_t * v_p[unsafe_offset=k_base + i] - beta * (
                     RGASD * t_v * (bspq_jp - bspq_i) * inv_dy
-                    + (Float64(1.0) + mu_v) * (fip[k_base_p + i] - fip[k_base + i]) * inv_dy
+                    + (Float64(1.0) + mu_v) * (fip_p[unsafe_offset=k_base_p + i] - fi_k) * inv_dy
                 )
 
-                var bspq_kp1 = bm1 * s[row + i] + cm1 * sl[row + i] + q[kp1_base + i]
-                var bspq_km = b_m[km] * s[row + i] + c_m[km] * sl[row + i] + q[km_base + i]
+                var bspq_kp1 = bm1 * si + cm1 * sli + q_p[unsafe_offset=kp1_base + i]
+                var bspq_km = bmk * si + cmk * sli + q_p[unsafe_offset=km_base + i]
                 var w1b = wps * bspq_kp1 + wms * Float64(0.5) * (bspq_i + bspq_km)
                 var bspq_barz = wpt * w1b + wmt * bspq_i
-                var zd_star = wps * zd[k_base + i] + wms * zd[km_base + i]
-                rt[k_base + i] = (
-                    inv_t * (log(t[k_base + i] / tstr) - bar1 * CAPPA * bspq_barz)
+                var zdi = zd_p[unsafe_offset=k_base + i]
+                var zdkm = zd_p[unsafe_offset=km_base + i]
+                var zd_star = wps * zdi + wms * zdkm
+                rt_p[unsafe_offset=k_base + i] = (
+                    inv_t * (log(ti * inv_tstr) - bar1 * CAPPA * bspq_barz)
                     + beta * CAPPA * zd_star
                 )
 
-                var hdiv = (u[k_base + i] - u[k_base + im]) * inv_dx + (
-                    v[k_base + i] - v[k_base_m + i]
+                var hdiv = (u_p[unsafe_offset=k_base + i] - u_p[unsafe_offset=k_base + im]) * inv_dx + (
+                    v_p[unsafe_offset=k_base + i] - v_p[unsafe_offset=k_base_m + i]
                 ) * inv_dy
                 var tdiv = (
                     hdiv
-                    + (zd[k_base + i] - oz * zd[km_base + i]) * idzm
-                    + wpC * zd[k_base + i]
-                    + wmC * oz * zd[km_base + i]
+                    + (zdi - oz * zdkm) * idzm
+                    + wpC * zdi
+                    + wmC * oz * zdkm
                 )
-                var log_m = log(Float64(1.0) + dbm * s[row + i] + dcm * sl[row + i])
-                rc[k_base + i] = (
-                    inv_t * (bar1 * (bm * s[row + i] + cm * sl[row + i]) + log_m)
+                var log_m = log(Float64(1.0) + dbm * si + dcm * sli)
+                rc_p[unsafe_offset=k_base + i] = (
+                    inv_t * (bar1 * (bm * si + cm * sli) + log_m)
                     - beta * tdiv
                 )
 
+                var wi = w_p[unsafe_offset=k_base + i]
                 if hydrostatic:
-                    rw[k_base + i] = Float64(0.0)
+                    rw_p[unsafe_offset=k_base + i] = Float64(0.0)
                 else:
-                    rw[k_base + i] = inv_t * w[k_base + i] + beta * GRAV * mu[k_base + i]
+                    rw_p[unsafe_offset=k_base + i] = inv_t * wi + beta * GRAV * mui
 
-                var fi_kp1 = fip[kp1_base + i]
-                var fi_k = fip[k_base + i]
-                var fi_km = fip[km_base + i]
+                var fi_kp1 = fip_p[unsafe_offset=kp1_base + i]
+                var fi_km = fip_p[unsafe_offset=km_base + i]
                 var w1f = wps * fi_kp1 + wms * Float64(0.5) * (fi_k + fi_km)
                 var fi_barz = wpt * w1f + wmt * fi_k
-                rf[k_base + i] = (
+                rf_p[unsafe_offset=k_base + i] = (
                     inv_t * fi_barz
                     + beta * RGASD * tstr * zd_star
-                    + beta * GRAV * w[k_base + i]
+                    + beta * GRAV * wi
                 )
 
+            if ni == 1:
+                scalar_pt(0, 0, 0)
+                continue
+
+            # Peel i = 0 (periodic im = ni - 1, ip = 1)
+            scalar_pt(0, ni - 1, 1)
+
+            # Interior i in [1, ni - 1): branch-free SIMD vectorize
+            if ni > 2:
+                def rhs_vec[w: Int](ii: Int) {
+                    imm ru_p, imm rv_p, imm rc_p, imm rt_p, imm rw_p, imm rf_p,
+                    imm u_p, imm v_p, imm w_p, imm t_p, imm zd_p, imm s_p, imm sl_p, imm q_p,
+                    imm fip_p, imm mu_p,
+                    imm row, imm row_p, imm k_base, imm km_base, imm kp1_base,
+                    imm k_base_p, imm km_base_p, imm k_base_m,
+                    imm wpM, imm wmM, imm wpC, imm wmC, imm wps, imm wms,
+                    imm wpt, imm wmt, imm oz, imm idzm, imm dbm, imm dcm,
+                    imm bm, imm cm, imm bm1, imm cm1, imm bmk, imm cmk,
+                    imm inv_dx, imm inv_dy, imm tstr, imm inv_tstr, imm inv_t,
+                    imm beta, imm bar1, imm hydrostatic
+                }:
+                    var i = 1 + ii
+                    var half = SIMD[DType.float64, w](0.5)
+                    var one = SIMD[DType.float64, w](1.0)
+                    var wpM_v = SIMD[DType.float64, w](wpM)
+                    var wmM_v = SIMD[DType.float64, w](wmM)
+                    var bm_v = SIMD[DType.float64, w](bm)
+                    var cm_v = SIMD[DType.float64, w](cm)
+                    var inv_t_v = SIMD[DType.float64, w](inv_t)
+                    var beta_v = SIMD[DType.float64, w](beta)
+                    var idx_v = SIMD[DType.float64, w](inv_dx)
+                    var idy_v = SIMD[DType.float64, w](inv_dy)
+
+                    var ti = t_p.unsafe_load[width=w](k_base + i)
+                    var tkm = t_p.unsafe_load[width=w](km_base + i)
+                    var mui = mu_p.unsafe_load[width=w](k_base + i)
+                    var mukm = mu_p.unsafe_load[width=w](km_base + i)
+                    var tz_ij = wpM_v * ti + wmM_v * tkm
+                    var tz_ip = wpM_v * t_p.unsafe_load[width=w](k_base + i + 1) + wmM_v * t_p.unsafe_load[width=w](km_base + i + 1)
+                    var muz_ij = wpM_v * mui + wmM_v * mukm
+                    var muz_ip = wpM_v * mu_p.unsafe_load[width=w](k_base + i + 1) + wmM_v * mu_p.unsafe_load[width=w](km_base + i + 1)
+                    var t_u = half * (tz_ij + tz_ip)
+                    var mu_u = half * (muz_ij + muz_ip)
+
+                    var si = s_p.unsafe_load[width=w](row + i)
+                    var sli = sl_p.unsafe_load[width=w](row + i)
+                    var bspq_i = bm_v * si + cm_v * sli + q_p.unsafe_load[width=w](k_base + i)
+                    var bspq_ip = bm_v * s_p.unsafe_load[width=w](row + i + 1) + cm_v * sl_p.unsafe_load[width=w](row + i + 1) + q_p.unsafe_load[width=w](k_base + i + 1)
+                    var fi_k = fip_p.unsafe_load[width=w](k_base + i)
+                    var ui = u_p.unsafe_load[width=w](k_base + i)
+                    ru_p.unsafe_store(
+                        k_base + i,
+                        inv_t_v * ui - beta_v * (
+                            SIMD[DType.float64, w](RGASD) * t_u * (bspq_ip - bspq_i) * idx_v
+                            + (one + mu_u) * (fip_p.unsafe_load[width=w](k_base + i + 1) - fi_k) * idx_v
+                        ),
+                    )
+
+                    var tz_jp = wpM_v * t_p.unsafe_load[width=w](k_base_p + i) + wmM_v * t_p.unsafe_load[width=w](km_base_p + i)
+                    var muz_jp = wpM_v * mu_p.unsafe_load[width=w](k_base_p + i) + wmM_v * mu_p.unsafe_load[width=w](km_base_p + i)
+                    var t_v = half * (tz_ij + tz_jp)
+                    var mu_v = half * (muz_ij + muz_jp)
+                    var bspq_jp = bm_v * s_p.unsafe_load[width=w](row_p + i) + cm_v * sl_p.unsafe_load[width=w](row_p + i) + q_p.unsafe_load[width=w](k_base_p + i)
+                    var vi = v_p.unsafe_load[width=w](k_base + i)
+                    rv_p.unsafe_store(
+                        k_base + i,
+                        inv_t_v * vi - beta_v * (
+                            SIMD[DType.float64, w](RGASD) * t_v * (bspq_jp - bspq_i) * idy_v
+                            + (one + mu_v) * (fip_p.unsafe_load[width=w](k_base_p + i) - fi_k) * idy_v
+                        ),
+                    )
+
+                    var wps_v = SIMD[DType.float64, w](wps)
+                    var wms_v = SIMD[DType.float64, w](wms)
+                    var wpt_v = SIMD[DType.float64, w](wpt)
+                    var wmt_v = SIMD[DType.float64, w](wmt)
+                    var bspq_kp1 = SIMD[DType.float64, w](bm1) * si + SIMD[DType.float64, w](cm1) * sli + q_p.unsafe_load[width=w](kp1_base + i)
+                    var bspq_km = SIMD[DType.float64, w](bmk) * si + SIMD[DType.float64, w](cmk) * sli + q_p.unsafe_load[width=w](km_base + i)
+                    var w1b = wps_v * bspq_kp1 + wms_v * half * (bspq_i + bspq_km)
+                    var bspq_barz = wpt_v * w1b + wmt_v * bspq_i
+                    var zdi = zd_p.unsafe_load[width=w](k_base + i)
+                    var zdkm = zd_p.unsafe_load[width=w](km_base + i)
+                    var zd_star = wps_v * zdi + wms_v * zdkm
+                    rt_p.unsafe_store(
+                        k_base + i,
+                        inv_t_v * (log(ti * SIMD[DType.float64, w](inv_tstr)) - SIMD[DType.float64, w](bar1 * CAPPA) * bspq_barz)
+                        + SIMD[DType.float64, w](beta * CAPPA) * zd_star,
+                    )
+
+                    var hdiv = (ui - u_p.unsafe_load[width=w](k_base + i - 1)) * idx_v + (
+                        vi - v_p.unsafe_load[width=w](k_base_m + i)
+                    ) * idy_v
+                    var oz_v = SIMD[DType.float64, w](oz)
+                    var tdiv = (
+                        hdiv
+                        + (zdi - oz_v * zdkm) * SIMD[DType.float64, w](idzm)
+                        + SIMD[DType.float64, w](wpC) * zdi
+                        + SIMD[DType.float64, w](wmC * oz) * zdkm
+                    )
+                    var log_m = log(one + SIMD[DType.float64, w](dbm) * si + SIMD[DType.float64, w](dcm) * sli)
+                    rc_p.unsafe_store(
+                        k_base + i,
+                        inv_t_v * (SIMD[DType.float64, w](bar1) * (bm_v * si + cm_v * sli) + log_m)
+                        - beta_v * tdiv,
+                    )
+
+                    var wi = w_p.unsafe_load[width=w](k_base + i)
+                    if hydrostatic:
+                        rw_p.unsafe_store(k_base + i, SIMD[DType.float64, w](0.0))
+                    else:
+                        rw_p.unsafe_store(k_base + i, inv_t_v * wi + SIMD[DType.float64, w](beta * GRAV) * mui)
+
+                    var fi_kp1 = fip_p.unsafe_load[width=w](kp1_base + i)
+                    var fi_km = fip_p.unsafe_load[width=w](km_base + i)
+                    var w1f = wps_v * fi_kp1 + wms_v * half * (fi_k + fi_km)
+                    var fi_barz = wpt_v * w1f + wmt_v * fi_k
+                    rf_p.unsafe_store(
+                        k_base + i,
+                        inv_t_v * fi_barz
+                        + SIMD[DType.float64, w](beta * RGASD * tstr) * zd_star
+                        + SIMD[DType.float64, w](beta * GRAV) * wi,
+                    )
+
+                vectorize[SIMD_F64](ni - 2, rhs_vec)
+
+            # Peel i = ni - 1 (periodic im = ni - 2, ip = 0)
+            scalar_pt(ni - 1, ni - 2, 0)
+
     parallelize(slice_work, nworkers)
+    var _keep = (
+        len(ru) + len(rv) + len(rc) + len(rt) + len(rw) + len(rf)
+        + len(u) + len(v) + len(w) + len(t) + len(zd) + len(s) + len(sl)
+        + len(q) + len(fip) + len(mu) + len(b_m) + len(c_m) + len(idz_m)
+        + len(dbdz_m) + len(dcdz_m) + len(wp_M) + len(wm_M) + len(wp_C)
+        + len(wm_C) + len(wpstar) + len(wmstar) + len(wp_t) + len(wm_t)
+        + len(onezero)
+    )
+    if _keep < 0:
+        raise Error("py_fislp_rhs: impossible span length")
     return PythonObject(None)
 
 

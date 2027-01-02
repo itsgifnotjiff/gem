@@ -7,11 +7,17 @@
 # Parallelization: max.algorithm.parallelize over j (matvec) or (k, i) (Thomas),
 # with worker count capped by _effective_workers() (OMP_NUM_THREADS on PBS).
 
+from std.algorithm import vectorize
 from std.math import max, min
 from max.algorithm import parallelize
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
-from gem_mojo_kernels.common import _effective_workers, _idx3, _flat_numpy
+from gem_mojo_kernels.common import (
+    SIMD_F64,
+    _effective_workers,
+    _idx3,
+    _flat_numpy,
+)
 
 
 def py_matvec_p_periodic(
@@ -23,8 +29,9 @@ def py_matvec_p_periodic(
     """Apply discrete (nabla_H^2 + L_z) P on a doubly-periodic C-grid.
 
     Horizontal 5-point Laplacian uses periodic wrap in i and j.
-    Vertical L_z is the (nk, nk) operator from set_oprz, applied as a column
-    GEMV so the fused stencil matches the canonical NumPy oracle.
+    Vertical L_z is the (nk, nk) operator from set_oprz. Parallelizes over
+    (k, j) rows with SIMD vectorize along contiguous unit-stride i, peeling
+    periodic i=0 and i=ni-1 boundaries and skipping exact zeros in L_z.
 
     meta = (nk, nj, ni, inv_dx, inv_dy)
     """
@@ -44,40 +51,108 @@ def py_matvec_p_periodic(
     var p = from_numpy_array[DType.float64](p_o)
     var lz = from_numpy_array[DType.float64](lz_o)
 
-    var nworkers = min(_effective_workers(), max(1, nj))
+    var ap_p = ap.unsafe_ptr()
+    var p_p = p.unsafe_ptr()
+    var lz_p = lz.unsafe_ptr()
 
-    def row_work(jid: Int) {
-        imm ap, imm p, imm lz,
-        imm nk, imm nj, imm ni, imm nworkers, imm idx2, imm idy2
+    var total = nk * nj
+    var nworkers = min(_effective_workers(), max(1, total))
+    var plane = nj * ni
+
+    def row_work(wid: Int) {
+        imm ap_p, imm p_p, imm lz_p,
+        imm nk, imm nj, imm ni, imm plane, imm total, imm nworkers,
+        imm idx2, imm idy2
     }:
-        var chunk = (nj + nworkers - 1) // nworkers
-        var j0 = jid * chunk
-        var j1 = min(j0 + chunk, nj)
-        for j in range(j0, j1):
+        var chunk = (total + nworkers - 1) // nworkers
+        var start = wid * chunk
+        var end = min(start + chunk, total)
+        for idx in range(start, end):
+            var k = idx // nj
+            var j = idx - k * nj
             var jm = nj - 1 if j == 0 else j - 1
             var jp = 0 if j == nj - 1 else j + 1
-            for i in range(ni):
-                var im = ni - 1 if i == 0 else i - 1
-                var ip = 0 if i == ni - 1 else i + 1
-                for k in range(nk):
-                    var pc = p[_idx3(k, j, i, nj, ni)]
+            var row_off = j * ni
+            var row_base = k * plane + row_off
+            var jm_base = k * plane + jm * ni
+            var jp_base = k * plane + jp * ni
+            var lz_row = k * nk
+
+            if ni == 1:
+                var pc = p_p[unsafe_offset=row_base]
+                var lap_y = (
+                    p_p[unsafe_offset=jp_base]
+                    - Float64(2.0) * pc
+                    + p_p[unsafe_offset=jm_base]
+                ) * idy2
+                var acc = lap_y
+                for m in range(nk):
+                    var lkm = lz_p[unsafe_offset=lz_row + m]
+                    if lkm != Float64(0.0):
+                        acc += lkm * p_p[unsafe_offset=m * plane + row_off]
+                ap_p[unsafe_offset=row_base] = acc
+                continue
+
+            # Peel i = 0 (periodic wrap im = ni - 1)
+            var pc0 = p_p[unsafe_offset=row_base]
+            var acc0 = (
+                (p_p[unsafe_offset=row_base + 1] - Float64(2.0) * pc0 + p_p[unsafe_offset=row_base + ni - 1]) * idx2
+                + (p_p[unsafe_offset=jp_base] - Float64(2.0) * pc0 + p_p[unsafe_offset=jm_base]) * idy2
+            )
+            for m in range(nk):
+                var lkm = lz_p[unsafe_offset=lz_row + m]
+                if lkm != Float64(0.0):
+                    acc0 += lkm * p_p[unsafe_offset=m * plane + row_off]
+            ap_p[unsafe_offset=row_base] = acc0
+
+            # Interior i in [1, ni - 1): unit-stride SIMD vectorize
+            if ni > 2:
+                def vec_body[w: Int](ii: Int) {
+                    imm ap_p, imm p_p, imm lz_p,
+                    imm row_base, imm jm_base, imm jp_base, imm row_off,
+                    imm plane, imm lz_row, imm nk, imm idx2, imm idy2
+                }:
+                    var i = 1 + ii
+                    var pc = p_p.unsafe_load[width=w](row_base + i)
+                    var two = SIMD[DType.float64, w](2.0)
                     var lap_x = (
-                        p[_idx3(k, j, ip, nj, ni)]
-                        - Float64(2.0) * pc
-                        + p[_idx3(k, j, im, nj, ni)]
-                    ) * idx2
+                        p_p.unsafe_load[width=w](row_base + i + 1)
+                        - two * pc
+                        + p_p.unsafe_load[width=w](row_base + i - 1)
+                    ) * SIMD[DType.float64, w](idx2)
                     var lap_y = (
-                        p[_idx3(k, jp, i, nj, ni)]
-                        - Float64(2.0) * pc
-                        + p[_idx3(k, jm, i, nj, ni)]
-                    ) * idy2
-                    var lz_p = Float64(0.0)
-                    var lz_row = k * nk
+                        p_p.unsafe_load[width=w](jp_base + i)
+                        - two * pc
+                        + p_p.unsafe_load[width=w](jm_base + i)
+                    ) * SIMD[DType.float64, w](idy2)
+                    var acc = lap_x + lap_y
                     for m in range(nk):
-                        lz_p += lz[lz_row + m] * p[_idx3(m, j, i, nj, ni)]
-                    ap[_idx3(k, j, i, nj, ni)] = lap_x + lap_y + lz_p
+                        var lkm = lz_p[unsafe_offset=lz_row + m]
+                        if lkm != Float64(0.0):
+                            acc += SIMD[DType.float64, w](lkm) * p_p.unsafe_load[width=w](
+                                m * plane + row_off + i
+                            )
+                    ap_p.unsafe_store(row_base + i, acc)
+
+                vectorize[SIMD_F64](ni - 2, vec_body)
+
+            # Peel i = ni - 1 (periodic wrap ip = 0)
+            var il = ni - 1
+            var pcl = p_p[unsafe_offset=row_base + il]
+            var accl = (
+                (p_p[unsafe_offset=row_base] - Float64(2.0) * pcl + p_p[unsafe_offset=row_base + il - 1]) * idx2
+                + (p_p[unsafe_offset=jp_base + il] - Float64(2.0) * pcl + p_p[unsafe_offset=jm_base + il]) * idy2
+            )
+            for m in range(nk):
+                var lkm = lz_p[unsafe_offset=lz_row + m]
+                if lkm != Float64(0.0):
+                    accl += lkm * p_p[unsafe_offset=m * plane + row_off + il]
+            ap_p[unsafe_offset=row_base + il] = accl
 
     parallelize(row_work, nworkers)
+    var _keep = len(ap) + len(p) + len(lz)
+    if _keep < 0:
+        raise Error("py_matvec_p_periodic: impossible span length")
     return PythonObject(None)
 
 

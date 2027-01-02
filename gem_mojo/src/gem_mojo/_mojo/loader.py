@@ -31,18 +31,27 @@ def get_kernels() -> Any:
         sys.path.insert(0, src_root)
 
     # 1. Try precompiled shared library (gem_mojo_kernels.so)
+    # Guard against Python importing the `src/gem_mojo_kernels/` source dir
+    # as an empty PEP 420 namespace package when no compiled .so exists.
     try:
-        _CACHED_MOD = importlib.import_module("gem_mojo_kernels")
-        return _CACHED_MOD
+        mod = importlib.import_module("gem_mojo_kernels")
+        if hasattr(mod, "build_vertical_grid_fislp"):
+            _CACHED_MOD = mod
+            return _CACHED_MOD
+        sys.modules.pop("gem_mojo_kernels", None)
     except Exception:
-        pass
+        sys.modules.pop("gem_mojo_kernels", None)
 
     # 2. Fallback to mojo.importer JIT in editable dev checkouts
     try:
         import mojo.importer  # type: ignore[import-not-found]  # noqa: F401
 
-        _CACHED_MOD = importlib.import_module("gem_mojo_kernels")
-        return _CACHED_MOD
+        mod = importlib.import_module("gem_mojo_kernels")
+        if hasattr(mod, "build_vertical_grid_fislp"):
+            _CACHED_MOD = mod
+            return _CACHED_MOD
+        sys.modules.pop("gem_mojo_kernels", None)
+        raise ImportError("gem_mojo_kernels resolved to empty namespace package")
     except Exception as exc:
         _CACHED_MOD = None
         raise ImportError(

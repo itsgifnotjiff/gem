@@ -4,8 +4,9 @@
 from std.math import max, min
 from std.os import getenv
 from std.python import PythonObject
-from std.sys.info import num_physical_cores
+from std.sys.info import num_physical_cores, simd_width_of
 
+comptime SIMD_F64: Int = simd_width_of[DType.float64]()
 comptime EARTH_RADIUS: Float64 = 6.37122e6  # Dcst_rayt_8 [m]
 comptime OMEGA: Float64 = 7.2921e-5         # Dcst_omega_8 [rad/s]
 comptime GRAV: Float64 = 9.80616            # grav_8 [m/s^2]
@@ -31,13 +32,21 @@ def _flat_numpy(arr: PythonObject) raises -> PythonObject:
 
 
 def _effective_workers() -> Int:
-    """Respect PBS Pro / OpenMP cgroup quota (OMP_NUM_THREADS) on HPC nodes."""
+    """Respect PBS Pro / OpenMP cgroup quota (OMP_NUM_THREADS, PBS_NCPUS)."""
     var hw = max(1, num_physical_cores())
     var cap = min(hw, 32)
     var env_val = getenv("OMP_NUM_THREADS")
     if env_val.byte_length() > 0:
         try:
             var parsed = Int(env_val)
+            if parsed > 0:
+                return min(parsed, hw)
+        except:
+            pass
+    var pbs_val = getenv("PBS_NCPUS")
+    if pbs_val.byte_length() > 0:
+        try:
+            var parsed = Int(pbs_val)
             if parsed > 0:
                 return min(parsed, hw)
         except:

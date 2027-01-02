@@ -12,10 +12,49 @@ module gem_val_dump_mod
    use, intrinsic :: iso_fortran_env, only: REAL32, REAL64
    implicit none
    private
+   public :: gem_val_dump_1d_r4, gem_val_dump_1d_r8
    public :: gem_val_dump_3d_r4, gem_val_dump_3d_r8, gem_val_dump_2d_r4, gem_val_dump_2d_r8
    public :: gem_val_write_manifest_start, gem_val_write_manifest_tensor, gem_val_write_manifest_end
+   public :: gem_val_write_grid_meta
 
 contains
+
+   subroutine gem_val_dump_1d_r4(dir_path, name, arr)
+      character(len=*), intent(in) :: dir_path, name
+      real(kind=REAL32), intent(in) :: arr(:)
+      integer :: u
+      open(newunit=u, file=trim(dir_path)//'/'//trim(name)//'.bin', &
+           access='stream', form='unformatted', convert='little_endian', &
+           status='replace', action='write')
+      write(u) arr
+      close(u)
+   end subroutine gem_val_dump_1d_r4
+
+   subroutine gem_val_dump_1d_r8(dir_path, name, arr)
+      character(len=*), intent(in) :: dir_path, name
+      real(kind=REAL64), intent(in) :: arr(:)
+      integer :: u
+      open(newunit=u, file=trim(dir_path)//'/'//trim(name)//'.bin', &
+           access='stream', form='unformatted', convert='little_endian', &
+           status='replace', action='write')
+      write(u) arr
+      close(u)
+   end subroutine gem_val_dump_1d_r8
+
+   subroutine gem_val_write_grid_meta(dir_path, inv_dx, inv_dy, b_a, tstr)
+      character(len=*), intent(in) :: dir_path
+      real(kind=REAL64), intent(in) :: inv_dx, inv_dy, b_a, tstr
+      integer :: u
+      open(newunit=u, file=trim(dir_path)//'/grid_meta.json', &
+           status='replace', action='write')
+      write(u, '(A)') '{'
+      write(u, '(A,ES22.15,A)') '  "inv_dx": ', inv_dx, ','
+      write(u, '(A,ES22.15,A)') '  "inv_dy": ', inv_dy, ','
+      write(u, '(A,ES22.15,A)') '  "b_a": ', b_a, ','
+      write(u, '(A,ES22.15)') '  "tstr": ', tstr
+      write(u, '(A)') '}'
+      close(u)
+   end subroutine gem_val_write_grid_meta
 
    subroutine gem_val_dump_3d_r4(dir_path, name, arr)
       character(len=*), intent(in) :: dir_path, name

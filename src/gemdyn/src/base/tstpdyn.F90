@@ -39,6 +39,8 @@
       use omp_timing
 #ifdef GEM_VAL_DUMP
       use gem_val_dump_mod
+      use geomh, only: geomh_invDXMu_8, geomh_invDYMv_8
+      use ver, only: Ver_hyb
       use ptopo, only: Ptopo_myproc
 #endif
       use, intrinsic :: iso_fortran_env
@@ -98,6 +100,10 @@
             call gem_val_dump_2d_r4(trim(val_dump_dir)//'/rhs', 'sls', sls(1:l_ni, 1:l_nj))
             call gem_val_dump_2d_r4(trim(val_dump_dir)//'/rhs', 'fis0', fis0(1:l_ni, 1:l_nj))
             call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'qt1', qt1(1:l_ni, 1:l_nj, 1:l_nk+1))
+            call gem_val_dump_1d_r4(trim(val_dump_dir)//'/rhs', 'hyb_m', Ver_hyb%m(1:l_nk))
+            call gem_val_write_grid_meta(trim(val_dump_dir)//'/rhs', &
+                 geomh_invDXMu_8(max(1, l_nj/2)), geomh_invDYMv_8(max(1, l_nj/2)), &
+                 Cstv_bA_8, Cstv_Tstr_8)
             call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsu', orhsu(1:l_ni, 1:l_nj, 1:l_nk))
             call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsv', orhsv(1:l_ni, 1:l_nj, 1:l_nk))
             call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsc', orhsc(1:l_ni, 1:l_nj, 1:l_nk))
