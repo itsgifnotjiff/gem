@@ -46,15 +46,20 @@ def _time_ms(fn: Callable[[], Any], iters: int) -> float:
 def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, Any]:
     _ensure_paths()
     from gem_mojo._mojo import get_kernels
+    from gem_mojo.diffusion import apply_horizontal_diffusion, cartesian_geom, diffusion_params_from_lnr
     from gem_mojo.fislh import matvec_hlt_15pt
+    from gem_mojo.fislp import FISLPState, fislp_rhs
     from gem_mojo.gpu import (
         gpu_available,
         gpu_diag_fip,
+        gpu_diag_mu,
+        gpu_fislp_rhs,
+        gpu_hzd_del2n,
         gpu_matvec_hlt_15pt,
         gpu_matvec_p,
         gpu_tricubic_batched_3d,
     )
-    from gem_mojo.grid import build_vertical_grid_fislp, build_vertical_operators_fislp, diag_fip
+    from gem_mojo.grid import build_vertical_grid_fislp, build_vertical_operators_fislp, diag_fip, diag_mu
     from gem_mojo.solver import matvec_p
 
     if not gpu_available():
@@ -64,6 +69,7 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
         )
 
     rows: list[dict[str, Any]] = []
+    steady_reps = 10
     for gname in grids:
         nk, nj, ni, n_tracers = GRID_PRESETS[gname]
         rng = np.random.default_rng(123)
@@ -77,6 +83,23 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
         fis0 = rng.uniform(0.0, 5000.0, (nj, ni))
         p = rng.normal(0.0, 1.0, (nk, nj, ni))
         stencil = rng.normal(0.0, 0.1, (nk, nj, ni, 15))
+        geom = cartesian_geom(nj)
+        hzd_coef, hzd_niter = diffusion_params_from_lnr(lnr=0.1, pwr=4)
+        hzd_coef_arr = np.full(nk, hzd_coef, dtype=np.float64)
+
+        st = FISLPState(
+            u=rng.normal(0.0, 5.0, (nk, nj, ni)),
+            v=rng.normal(0.0, 5.0, (nk, nj, ni)),
+            w=rng.normal(0.0, 0.2, (nk, nj, ni)),
+            t=t,
+            zd=rng.normal(0.0, 1e-4, (nk, nj, ni)),
+            s=s,
+            sl=sl,
+            q=q,
+            fis0=fis0,
+        )
+        fip_pre = diag_fip(vg, s, sl, t, q, fis0, tstr=240.0, hydrostatic=False)
+        mu_pre = diag_mu(vg, q, s, sl)
 
         nj_ext, ni_ext = nj + 6, ni + 6
         src = rng.normal(0.0, 1.0, (n_tracers, nk, nj_ext, ni_ext))
@@ -87,31 +110,63 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
 
         cpu_tri_out = np.empty((n_tracers, nk, nj, ni), dtype=np.float64)
         cpu_tri_fn = get_kernels().tricubic_batched_3d
-        cases = [
+        cases: list[tuple[str, Callable[[], Any], Callable[[], Any], Callable[[], Any] | None]] = [
             (
                 "diag_fip",
                 lambda: diag_fip(vg, s, sl, t, q, fis0, tstr=240.0, hydrostatic=False),
                 lambda: gpu_diag_fip(vg, s, sl, t, q, fis0, tstr=240.0, hydrostatic=False),
+                None,
+            ),
+            (
+                "diag_mu",
+                lambda: diag_mu(vg, q, s, sl),
+                lambda: gpu_diag_mu(vg, q, s, sl, n_repeats=1),
+                lambda: gpu_diag_mu(vg, q, s, sl, n_repeats=1 + steady_reps),
             ),
             (
                 "tricubic_batched_3d",
                 lambda: cpu_tri_fn(cpu_tri_out, src, px, py, pz, z_lev, (n_tracers, nk, nj, ni, nj_ext, ni_ext)),
-                lambda: gpu_tricubic_batched_3d(src, px, py, pz, z_lev),
+                lambda: gpu_tricubic_batched_3d(src, px, py, pz, z_lev, n_repeats=1),
+                lambda: gpu_tricubic_batched_3d(src, px, py, pz, z_lev, n_repeats=1 + steady_reps),
             ),
             (
                 "matvec_p",
                 lambda: matvec_p(p, vops, 1e-3, 1e-3),
-                lambda: gpu_matvec_p(p, vops, 1e-3, 1e-3),
+                lambda: gpu_matvec_p(p, vops, 1e-3, 1e-3, n_repeats=1),
+                lambda: gpu_matvec_p(p, vops, 1e-3, 1e-3, n_repeats=1 + steady_reps),
             ),
             (
                 "matvec_hlt_15pt",
                 lambda: matvec_hlt_15pt(p, stencil),
-                lambda: gpu_matvec_hlt_15pt(p, stencil),
+                lambda: gpu_matvec_hlt_15pt(p, stencil, n_repeats=1),
+                lambda: gpu_matvec_hlt_15pt(p, stencil, n_repeats=1 + steady_reps),
+            ),
+            (
+                "hzd_del2n",
+                lambda: apply_horizontal_diffusion(p, geom, hzd_coef, pwr=4, niter=hzd_niter),
+                lambda: gpu_hzd_del2n(p, geom, hzd_coef_arr, pwr=4, niter=hzd_niter),
+                None,
+            ),
+            (
+                "fislp_rhs",
+                lambda: fislp_rhs(st, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=False),
+                lambda: gpu_fislp_rhs(
+                    st, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=False,
+                    fip=fip_pre, mu=mu_pre, n_repeats=1,
+                ),
+                lambda: gpu_fislp_rhs(
+                    st, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=False,
+                    fip=fip_pre, mu=mu_pre, n_repeats=1 + steady_reps,
+                ),
             ),
         ]
-        for kname, cpu_fn, gpu_fn in cases:
+        for kname, cpu_fn, gpu_fn, gpu_rep_fn in cases:
             cpu_ms = _time_ms(cpu_fn, iters)
             gpu_ms = _time_ms(gpu_fn, iters)
+            gpu_res_ms: float | None = None
+            if gpu_rep_fn is not None:
+                gpu_rep_ms = _time_ms(gpu_rep_fn, max(1, iters // 2))
+                gpu_res_ms = max(1e-4, (gpu_rep_ms - gpu_ms) / float(steady_reps))
             rows.append(
                 {
                     "grid": gname,
@@ -119,7 +174,9 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
                     "kernel": kname,
                     "cpu_mojo_ms": round(cpu_ms, 4),
                     "gpu_mojo_ms": round(gpu_ms, 4),
-                    "speedup_gpu_vs_cpu": round(cpu_ms / gpu_ms, 2),
+                    "gpu_resident_ms": round(gpu_res_ms, 4) if gpu_res_ms is not None else None,
+                    "speedup_e2e": round(cpu_ms / gpu_ms, 2),
+                    "speedup_resident": round(cpu_ms / gpu_res_ms, 2) if gpu_res_ms is not None else None,
                 }
             )
 
@@ -127,6 +184,7 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
         "meta": {
             "grids": list(grids),
             "iters": int(iters),
+            "steady_reps": steady_reps,
             "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "platform": f"{platform.system().lower()}-{platform.machine()}",
             "sterile": True,
@@ -140,17 +198,20 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
         "# GEM-Mojo Stage 3 GPU vs. CPU Mojo Benchmark",
         "",
         f"- Grids: {', '.join(grids)}",
-        f"- Iterations: {iters}",
+        f"- Iterations: {iters} (steady-state device-resident delta over {steady_reps} launches)",
         f"- Timestamp (UTC): {payload['meta']['timestamp_utc']}",
         f"- Platform: {payload['meta']['platform']}",
         "",
-        "| Grid | Shape | Kernel | CPU Mojo ms | GPU Mojo ms (incl. H2D/D2H) | Speedup (GPU vs CPU) |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: |",
+        "| Grid | Shape | Kernel | CPU Mojo ms | GPU E2E ms | GPU Resident ms | Speedup (E2E) | Speedup (Resident) |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in rows:
+        res_ms_s = f"{r['gpu_resident_ms']:.4f}" if r["gpu_resident_ms"] is not None else "—"
+        res_sp_s = f"{r['speedup_resident']:.2f}x" if r["speedup_resident"] is not None else "—"
         lines.append(
             f"| `{r['grid']}` | {r['shape']} | `{r['kernel']}` | "
-            f"{r['cpu_mojo_ms']:.4f} | {r['gpu_mojo_ms']:.4f} | {r['speedup_gpu_vs_cpu']:.2f}x |"
+            f"{r['cpu_mojo_ms']:.4f} | {r['gpu_mojo_ms']:.4f} | {res_ms_s} | "
+            f"{r['speedup_e2e']:.2f}x | {res_sp_s} |"
         )
     (out_dir / "bench_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return payload

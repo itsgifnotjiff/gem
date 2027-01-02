@@ -6,15 +6,20 @@ import numpy as np
 import pytest
 
 from gem_mojo._mojo import get_kernels
+from gem_mojo.diffusion import apply_horizontal_diffusion, cartesian_geom, diffusion_params_from_lnr
 from gem_mojo.fislh import matvec_hlt_15pt
+from gem_mojo.fislp import FISLPState, fislp_rhs
 from gem_mojo.gpu import (
     gpu_available,
     gpu_diag_fip,
+    gpu_diag_mu,
+    gpu_fislp_rhs,
+    gpu_hzd_del2n,
     gpu_matvec_hlt_15pt,
     gpu_matvec_p,
     gpu_tricubic_batched_3d,
 )
-from gem_mojo.grid import build_vertical_grid_fislp, build_vertical_operators_fislp, diag_fip
+from gem_mojo.grid import build_vertical_grid_fislp, build_vertical_operators_fislp, diag_fip, diag_mu
 from gem_mojo.solver import matvec_p
 from gem_val.gates import evaluate_stage
 from gem_val.schema import StageName
@@ -22,6 +27,19 @@ from gem_val.schema import StageName
 
 def test_gpu_available_returns_bool() -> None:
     assert isinstance(gpu_available(), bool)
+
+
+def test_gpu_api_exports_all_seven_kernels() -> None:
+    for fn in (
+        gpu_diag_fip,
+        gpu_diag_mu,
+        gpu_tricubic_batched_3d,
+        gpu_matvec_p,
+        gpu_matvec_hlt_15pt,
+        gpu_hzd_del2n,
+        gpu_fislp_rhs,
+    ):
+        assert callable(fn)
 
 
 @pytest.mark.skipif(not gpu_available(), reason="No compatible MAX GPU accelerator active")
@@ -78,3 +96,50 @@ def test_gpu_matvec_p_and_hlt_match_cpu_mojo() -> None:
     cand_h = gpu_matvec_hlt_15pt(p, stencil)
     rep_h = evaluate_stage(StageName.SOL.value, {"prod": cand_h}, {"prod": ref_h})
     assert rep_h.passed, f"GPU matvec_hlt_15pt parity failed: {rep_h}"
+
+
+@pytest.mark.skipif(not gpu_available(), reason="No compatible MAX GPU accelerator active")
+def test_gpu_diag_mu_and_hzd_match_cpu_mojo() -> None:
+    rng = np.random.default_rng(44)
+    nk, nj, ni = 20, 16, 32
+    vg = build_vertical_grid_fislp(np.geomspace(1e-2, 0.99, nk))
+    s = rng.normal(0.0, 1e-3, (nj, ni))
+    sl = rng.normal(0.0, 1e-4, (nj, ni))
+    q = rng.normal(0.0, 1e-4, (nk + 1, nj, ni))
+
+    ref_mu = diag_mu(vg, q, s, sl)
+    cand_mu = gpu_diag_mu(vg, q, s, sl)
+    rep_mu = evaluate_stage(StageName.DIAG.value, {"mu": cand_mu}, {"mu": ref_mu})
+    assert rep_mu.passed, f"GPU diag_mu parity failed: {rep_mu}"
+
+    field = rng.normal(0.0, 1.0, (nk, nj, ni))
+    geom = cartesian_geom(nj)
+    coef, niter = diffusion_params_from_lnr(lnr=0.1, pwr=4)
+    ref_hzd = apply_horizontal_diffusion(field, geom, coef, pwr=4, niter=niter)
+    cand_hzd = gpu_hzd_del2n(field, geom, np.full(nk, coef), pwr=4, niter=niter)
+    rep_hzd = evaluate_stage(StageName.HZD.value, {"field": cand_hzd}, {"field": ref_hzd})
+    assert rep_hzd.passed, f"GPU hzd_del2n parity failed: {rep_hzd}"
+
+
+@pytest.mark.skipif(not gpu_available(), reason="No compatible MAX GPU accelerator active")
+@pytest.mark.parametrize("hydrostatic", [True, False])
+def test_gpu_fislp_rhs_matches_cpu_mojo(hydrostatic: bool) -> None:
+    rng = np.random.default_rng(55)
+    nk, nj, ni = 16, 16, 32
+    vg = build_vertical_grid_fislp(np.geomspace(1e-2, 0.99, nk))
+    vops = build_vertical_operators_fislp(vg, dt=10.0, b_a=0.6, hydrostatic=hydrostatic)
+    st = FISLPState(
+        u=rng.normal(0.0, 5.0, (nk, nj, ni)),
+        v=rng.normal(0.0, 5.0, (nk, nj, ni)),
+        w=rng.normal(0.0, 0.2, (nk, nj, ni)),
+        t=250.0 + rng.normal(0.0, 3.0, (nk, nj, ni)),
+        zd=rng.normal(0.0, 1e-4, (nk, nj, ni)),
+        s=rng.normal(0.0, 1e-3, (nj, ni)),
+        sl=rng.normal(0.0, 1e-4, (nj, ni)),
+        q=rng.normal(0.0, 1e-4, (nk + 1, nj, ni)),
+        fis0=rng.uniform(0.0, 2000.0, (nj, ni)),
+    )
+    ref = fislp_rhs(st, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=hydrostatic)
+    cand = gpu_fislp_rhs(st, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=hydrostatic)
+    rep = evaluate_stage(StageName.RHS.value, cand, ref)
+    assert rep.passed, f"GPU fislp_rhs parity failed: {rep}"

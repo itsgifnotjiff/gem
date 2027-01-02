@@ -49,9 +49,12 @@ from gem_mojo_kernels.fislh import (
 from gem_mojo_kernels.gpu_kernels import (
     py_gpu_available,
     py_gpu_diag_fip_fislp,
+    py_gpu_diag_mu_fislp,
     py_gpu_tricubic_batched_3d,
     py_gpu_matvec_p_periodic,
     py_gpu_matvec_hlt_15pt_periodic,
+    py_gpu_hzd_del2n_periodic,
+    py_gpu_fislp_rhs,
 )
 
 
@@ -92,9 +95,12 @@ def PyInit_gem_mojo_kernels() abi("C") -> PythonObject:
         # Stage 3: MAX 26.7 GPU kernels
         m.def_function[py_gpu_available]("gpu_available")
         m.def_function[py_gpu_diag_fip_fislp]("gpu_diag_fip_fislp")
+        m.def_function[py_gpu_diag_mu_fislp]("gpu_diag_mu_fislp")
         m.def_function[py_gpu_tricubic_batched_3d]("gpu_tricubic_batched_3d")
         m.def_function[py_gpu_matvec_p_periodic]("gpu_matvec_p_periodic")
         m.def_function[py_gpu_matvec_hlt_15pt_periodic]("gpu_matvec_hlt_15pt_periodic")
+        m.def_function[py_gpu_hzd_del2n_periodic]("gpu_hzd_del2n_periodic")
+        m.def_function[py_gpu_fislp_rhs]("gpu_fislp_rhs")
         return m.finalize()
     except e:
         abort(String("Failed to initialize gem_mojo_kernels: ", e))

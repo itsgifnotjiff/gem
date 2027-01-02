@@ -11,12 +11,12 @@
 from max.gpu import block_dim, block_idx, thread_idx
 from max.gpu.host import DeviceContext
 from std.collections import Array
-from std.math import exp, floor, max, min
+from std.math import exp, floor, log, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
 from std.sys.info import has_accelerator
 
-from gem_mojo_kernels.common import RGASD, _flat_numpy, _idx3
+from gem_mojo_kernels.common import CAPPA, GRAV, RGASD, _flat_numpy, _idx3
 
 
 @always_inline
@@ -271,7 +271,9 @@ def _matvec_p_gpu_kernel(
     var lz_p = Float64(0.0)
     var lz_row = k * nk
     for m in range(nk):
-        lz_p += lz[unsafe_offset=lz_row + m] * p[unsafe_offset=_idx3(m, j, i, nj, ni)]
+        var lkm = lz[unsafe_offset=lz_row + m]
+        if lkm != Float64(0.0):
+            lz_p += lkm * p[unsafe_offset=_idx3(m, j, i, nj, ni)]
 
     ap[unsafe_offset=base] = lap_x + lap_y + lz_p
 
@@ -478,12 +480,19 @@ def py_gpu_tricubic_batched_3d(
     ctx.enqueue_copy(d_pz, pz.unsafe_ptr())
     ctx.enqueue_copy(d_zl, z_lev.unsafe_ptr())
 
-    ctx.enqueue_function[_tricubic_batched_gpu_kernel](
-        d_out, d_src, d_px, d_py, d_pz, d_zl,
-        Int64(n_fields), Int64(nk), Int64(nj), Int64(ni), Int64(nj_ext), Int64(ni_ext),
-        grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
-        block_dim=(32, 4, 1),
-    )
+    var n_repeats = 1
+    try:
+        n_repeats = max(1, Int(py=meta[6]))
+    except:
+        pass
+
+    for _rep in range(n_repeats):
+        ctx.enqueue_function[_tricubic_batched_gpu_kernel](
+            d_out, d_src, d_px, d_py, d_pz, d_zl,
+            Int64(n_fields), Int64(nk), Int64(nj), Int64(ni), Int64(nj_ext), Int64(ni_ext),
+            grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
+            block_dim=(32, 4, 1),
+        )
     ctx.enqueue_copy(out.unsafe_ptr(), d_out)
     ctx.synchronize()
     return PythonObject(None)
@@ -500,6 +509,11 @@ def py_gpu_matvec_p_periodic(
     var ni = Int(py=meta[2])
     var inv_dx = Float64(py=meta[3])
     var inv_dy = Float64(py=meta[4])
+    var n_repeats = 1
+    try:
+        n_repeats = max(1, Int(py=meta[5]))
+    except:
+        pass
 
     var ap_o = _flat_numpy(ap_arr)
     var p_o = _flat_numpy(p_arr)
@@ -517,11 +531,12 @@ def py_gpu_matvec_p_periodic(
     ctx.enqueue_copy(d_p, p.unsafe_ptr())
     ctx.enqueue_copy(d_lz, lz.unsafe_ptr())
 
-    ctx.enqueue_function[_matvec_p_gpu_kernel](
-        d_ap, d_p, d_lz, Int64(nk), Int64(nj), Int64(ni), inv_dx * inv_dx, inv_dy * inv_dy,
-        grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
-        block_dim=(32, 4, 1),
-    )
+    for _rep in range(n_repeats):
+        ctx.enqueue_function[_matvec_p_gpu_kernel](
+            d_ap, d_p, d_lz, Int64(nk), Int64(nj), Int64(ni), inv_dx * inv_dx, inv_dy * inv_dy,
+            grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
+            block_dim=(32, 4, 1),
+        )
     ctx.enqueue_copy(ap.unsafe_ptr(), d_ap)
     ctx.synchronize()
     return PythonObject(None)
@@ -536,6 +551,11 @@ def py_gpu_matvec_hlt_15pt_periodic(
     var nk = Int(py=meta[0])
     var nj = Int(py=meta[1])
     var ni = Int(py=meta[2])
+    var n_repeats = 1
+    try:
+        n_repeats = max(1, Int(py=meta[3]))
+    except:
+        pass
 
     var prod_o = _flat_numpy(prod_arr)
     var vec_o = _flat_numpy(vec_arr)
@@ -553,11 +573,646 @@ def py_gpu_matvec_hlt_15pt_periodic(
     ctx.enqueue_copy(d_vec, vec.unsafe_ptr())
     ctx.enqueue_copy(d_st, stencil.unsafe_ptr())
 
-    ctx.enqueue_function[_matvec_hlt_15pt_gpu_kernel](
-        d_prod, d_vec, d_st, Int64(nk), Int64(nj), Int64(ni),
-        grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
-        block_dim=(32, 4, 1),
-    )
+    for _rep in range(n_repeats):
+        ctx.enqueue_function[_matvec_hlt_15pt_gpu_kernel](
+            d_prod, d_vec, d_st, Int64(nk), Int64(nj), Int64(ni),
+            grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
+            block_dim=(32, 4, 1),
+        )
     ctx.enqueue_copy(prod.unsafe_ptr(), d_prod)
+    ctx.synchronize()
+    return PythonObject(None)
+
+
+# --------------------------------------------------------------------------- #
+# 5. GPU diag_mu_fislp: 3-D (i, j, k) grid
+# --------------------------------------------------------------------------- #
+def _diag_mu_gpu_kernel(
+    mu: Pointer[Float64, MutAnyOrigin],
+    q: Pointer[Float64, MutAnyOrigin],
+    s: Pointer[Float64, MutAnyOrigin],
+    sl: Pointer[Float64, MutAnyOrigin],
+    idz_t: Pointer[Float64, MutAnyOrigin],
+    dbdz_t: Pointer[Float64, MutAnyOrigin],
+    dcdz_t: Pointer[Float64, MutAnyOrigin],
+    wpstar: Pointer[Float64, MutAnyOrigin],
+    wmstar: Pointer[Float64, MutAnyOrigin],
+    wp_t: Pointer[Float64, MutAnyOrigin],
+    wm_t: Pointer[Float64, MutAnyOrigin],
+    nk64: Int64,
+    nj64: Int64,
+    ni64: Int64,
+):
+    var nk = Int(nk64)
+    var nj = Int(nj64)
+    var ni = Int(ni64)
+    var i = Int(block_idx.x * block_dim.x + thread_idx.x)
+    var j = Int(block_idx.y * block_dim.y + thread_idx.y)
+    var k = Int(block_idx.z * block_dim.z + thread_idx.z)
+    if i >= ni or j >= nj or k >= nk:
+        return
+
+    var km = k - 1 if k > 0 else 0
+    var plane = nj * ni
+    var row_off = j * ni + i
+    var k_idx = k * plane + row_off
+    var kp1_idx = (k + 1) * plane + row_off
+    var km_idx = km * plane + row_off
+
+    var w1 = (
+        Float64(1.0)
+        + dbdz_t[unsafe_offset=k] * s[unsafe_offset=row_off]
+        + dcdz_t[unsafe_offset=k] * sl[unsafe_offset=row_off]
+    )
+    var qk = q[unsafe_offset=k_idx]
+    var qkp1 = q[unsafe_offset=kp1_idx]
+    var qkm = q[unsafe_offset=km_idx]
+    var dqdz = idz_t[unsafe_offset=k] * (qkp1 - qk) / w1
+    var qbar = (
+        wpstar[unsafe_offset=k] * qkp1
+        + wmstar[unsafe_offset=k] * Float64(0.5) * (qk + qkm)
+    )
+    qbar = wp_t[unsafe_offset=k] * qbar + wm_t[unsafe_offset=k] * qk
+    mu[unsafe_offset=k_idx] = exp(qbar) * (dqdz + Float64(1.0)) - Float64(1.0)
+
+
+def py_gpu_diag_mu_fislp(
+    mu_arr: PythonObject,
+    q_arr: PythonObject,
+    s_arr: PythonObject,
+    sl_arr: PythonObject,
+    idz_t_arr: PythonObject,
+    dbdz_t_arr: PythonObject,
+    dcdz_t_arr: PythonObject,
+    wpstar_arr: PythonObject,
+    wmstar_arr: PythonObject,
+    wp_t_arr: PythonObject,
+    wm_t_arr: PythonObject,
+    meta: PythonObject,
+) raises -> PythonObject:
+    var nk = Int(py=meta[0])
+    var nj = Int(py=meta[1])
+    var ni = Int(py=meta[2])
+    var n_repeats = 1
+    try:
+        n_repeats = max(1, Int(py=meta[3]))
+    except:
+        pass
+
+    var mu_o = _flat_numpy(mu_arr)
+    var q_o = _flat_numpy(q_arr)
+    var s_o = _flat_numpy(s_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var idzt_o = _flat_numpy(idz_t_arr)
+    var dbt_o = _flat_numpy(dbdz_t_arr)
+    var dct_o = _flat_numpy(dcdz_t_arr)
+    var wps_o = _flat_numpy(wpstar_arr)
+    var wms_o = _flat_numpy(wmstar_arr)
+    var wpt_o = _flat_numpy(wp_t_arr)
+    var wmt_o = _flat_numpy(wm_t_arr)
+
+    var mu = from_numpy_array[DType.float64](mu_o)
+    var q = from_numpy_array[DType.float64](q_o)
+    var s = from_numpy_array[DType.float64](s_o)
+    var sl = from_numpy_array[DType.float64](sl_o)
+    var idz_t = from_numpy_array[DType.float64](idzt_o)
+    var dbdz_t = from_numpy_array[DType.float64](dbt_o)
+    var dcdz_t = from_numpy_array[DType.float64](dct_o)
+    var wpstar = from_numpy_array[DType.float64](wps_o)
+    var wmstar = from_numpy_array[DType.float64](wms_o)
+    var wp_t = from_numpy_array[DType.float64](wpt_o)
+    var wm_t = from_numpy_array[DType.float64](wmt_o)
+
+    var ctx = DeviceContext()
+    var d_mu = ctx.enqueue_create_buffer[DType.float64](len(mu))
+    var d_q = ctx.enqueue_create_buffer[DType.float64](len(q))
+    var d_s = ctx.enqueue_create_buffer[DType.float64](len(s))
+    var d_sl = ctx.enqueue_create_buffer[DType.float64](len(sl))
+    var d_idz = ctx.enqueue_create_buffer[DType.float64](len(idz_t))
+    var d_db = ctx.enqueue_create_buffer[DType.float64](len(dbdz_t))
+    var d_dc = ctx.enqueue_create_buffer[DType.float64](len(dcdz_t))
+    var d_wps = ctx.enqueue_create_buffer[DType.float64](len(wpstar))
+    var d_wms = ctx.enqueue_create_buffer[DType.float64](len(wmstar))
+    var d_wpt = ctx.enqueue_create_buffer[DType.float64](len(wp_t))
+    var d_wmt = ctx.enqueue_create_buffer[DType.float64](len(wm_t))
+
+    ctx.enqueue_copy(d_q, q.unsafe_ptr())
+    ctx.enqueue_copy(d_s, s.unsafe_ptr())
+    ctx.enqueue_copy(d_sl, sl.unsafe_ptr())
+    ctx.enqueue_copy(d_idz, idz_t.unsafe_ptr())
+    ctx.enqueue_copy(d_db, dbdz_t.unsafe_ptr())
+    ctx.enqueue_copy(d_dc, dcdz_t.unsafe_ptr())
+    ctx.enqueue_copy(d_wps, wpstar.unsafe_ptr())
+    ctx.enqueue_copy(d_wms, wmstar.unsafe_ptr())
+    ctx.enqueue_copy(d_wpt, wp_t.unsafe_ptr())
+    ctx.enqueue_copy(d_wmt, wm_t.unsafe_ptr())
+
+    for _rep in range(n_repeats):
+        ctx.enqueue_function[_diag_mu_gpu_kernel](
+            d_mu, d_q, d_s, d_sl, d_idz, d_db, d_dc, d_wps, d_wms, d_wpt, d_wmt,
+            Int64(nk), Int64(nj), Int64(ni),
+            grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
+            block_dim=(32, 4, 1),
+        )
+    ctx.enqueue_copy(mu.unsafe_ptr(), d_mu)
+    ctx.synchronize()
+    return PythonObject(None)
+
+
+# --------------------------------------------------------------------------- #
+# 6. GPU hzd_del2n_periodic: device-resident multi-step horizontal diffusion
+# --------------------------------------------------------------------------- #
+def _hzd_copy_or_diff_gpu_kernel(
+    field: Pointer[Float64, MutAnyOrigin],
+    temp: Pointer[Float64, MutAnyOrigin],
+    npts64: Int64,
+    is_copy64: Int64,
+):
+    var idx = Int(block_idx.x * block_dim.x + thread_idx.x)
+    if idx >= Int(npts64):
+        return
+    if Int(is_copy64) != 0:
+        field[unsafe_offset=idx] = temp[unsafe_offset=idx]
+    else:
+        temp[unsafe_offset=idx] = field[unsafe_offset=idx] - temp[unsafe_offset=idx]
+
+
+def _hzd_del2_gpu_kernel(
+    lap: Pointer[Float64, MutAnyOrigin],
+    src: Pointer[Float64, MutAnyOrigin],
+    geom: Pointer[Float64, MutAnyOrigin],
+    nk64: Int64,
+    nj64: Int64,
+    ni64: Int64,
+):
+    var nk = Int(nk64)
+    var nj = Int(nj64)
+    var ni = Int(ni64)
+    var i = Int(block_idx.x * block_dim.x + thread_idx.x)
+    var j = Int(block_idx.y * block_dim.y + thread_idx.y)
+    var k = Int(block_idx.z * block_dim.z + thread_idx.z)
+    if i >= ni or j >= nj or k >= nk:
+        return
+
+    var im1 = ni - 1 if i == 0 else i - 1
+    var ip1 = 0 if i == ni - 1 else i + 1
+    var jm1 = nj - 1 if j == 0 else j - 1
+    var jp1 = 0 if j == nj - 1 else j + 1
+    var g0 = j * 5
+    var p = _idx3(k, j, i, nj, ni)
+    lap[unsafe_offset=p] = (
+        geom[unsafe_offset=g0] * src[unsafe_offset=p]
+        + geom[unsafe_offset=g0 + 1] * src[unsafe_offset=_idx3(k, j, im1, nj, ni)]
+        + geom[unsafe_offset=g0 + 2] * src[unsafe_offset=_idx3(k, j, ip1, nj, ni)]
+        + geom[unsafe_offset=g0 + 3] * src[unsafe_offset=_idx3(k, jm1, i, nj, ni)]
+        + geom[unsafe_offset=g0 + 4] * src[unsafe_offset=_idx3(k, jp1, i, nj, ni)]
+    )
+
+
+def _hzd_apply_gpu_kernel(
+    field: Pointer[Float64, MutAnyOrigin],
+    temp: Pointer[Float64, MutAnyOrigin],
+    lap: Pointer[Float64, MutAnyOrigin],
+    coef: Pointer[Float64, MutAnyOrigin],
+    nk64: Int64,
+    nj64: Int64,
+    ni64: Int64,
+    is_last64: Int64,
+):
+    var nk = Int(nk64)
+    var nj = Int(nj64)
+    var ni = Int(ni64)
+    var i = Int(block_idx.x * block_dim.x + thread_idx.x)
+    var j = Int(block_idx.y * block_dim.y + thread_idx.y)
+    var k = Int(block_idx.z * block_dim.z + thread_idx.z)
+    if i >= ni or j >= nj or k >= nk:
+        return
+
+    var p = _idx3(k, j, i, nj, ni)
+    var v = field[unsafe_offset=p] + coef[unsafe_offset=k] * lap[unsafe_offset=p]
+    if Int(is_last64) != 0:
+        field[unsafe_offset=p] = v
+        temp[unsafe_offset=p] = v
+    else:
+        temp[unsafe_offset=p] = v
+
+
+def py_gpu_hzd_del2n_periodic(
+    field_arr: PythonObject,
+    temp_arr: PythonObject,
+    geom_arr: PythonObject,
+    coef_arr: PythonObject,
+    meta: PythonObject,
+) raises -> PythonObject:
+    var nk = Int(py=meta[0])
+    var nj = Int(py=meta[1])
+    var ni = Int(py=meta[2])
+    var dpwr = Int(py=meta[3])
+    var niter = Int(py=meta[4])
+    if niter <= 0 or dpwr <= 0:
+        return PythonObject(None)
+
+    var fld_o = _flat_numpy(field_arr)
+    var tmp_o = _flat_numpy(temp_arr)
+    var geom_o = _flat_numpy(geom_arr)
+    var coef_o = _flat_numpy(coef_arr)
+
+    var field = from_numpy_array[DType.float64](fld_o)
+    var temp = from_numpy_array[DType.float64](tmp_o)
+    var geom = from_numpy_array[DType.float64](geom_o)
+    var coef = from_numpy_array[DType.float64](coef_o)
+
+    var npts = nk * nj * ni
+    var ctx = DeviceContext()
+    var d_fld = ctx.enqueue_create_buffer[DType.float64](npts)
+    var d_tmp = ctx.enqueue_create_buffer[DType.float64](npts)
+    var d_lap = ctx.enqueue_create_buffer[DType.float64](npts)
+    var d_geom = ctx.enqueue_create_buffer[DType.float64](len(geom))
+    var d_coef = ctx.enqueue_create_buffer[DType.float64](len(coef))
+
+    ctx.enqueue_copy(d_fld, field.unsafe_ptr())
+    ctx.enqueue_copy(d_tmp, temp.unsafe_ptr())
+    ctx.enqueue_copy(d_geom, geom.unsafe_ptr())
+    ctx.enqueue_copy(d_coef, coef.unsafe_ptr())
+
+    var g1d = ((npts + 255) // 256, 1, 1)
+    var b1d = (256, 1, 1)
+    var g3d = ((ni + 31) // 32, (nj + 3) // 4, nk)
+    var b3d = (32, 4, 1)
+
+    for _iter in range(niter):
+        for mm in range(1, dpwr + 1):
+            var is_copy = Int64(1) if mm == 1 else Int64(0)
+            ctx.enqueue_function[_hzd_copy_or_diff_gpu_kernel](
+                d_fld, d_tmp, Int64(npts), is_copy,
+                grid_dim=g1d, block_dim=b1d,
+            )
+            ctx.enqueue_function[_hzd_del2_gpu_kernel](
+                d_lap, d_tmp, d_geom, Int64(nk), Int64(nj), Int64(ni),
+                grid_dim=g3d, block_dim=b3d,
+            )
+            var is_last = Int64(1) if mm == dpwr else Int64(0)
+            ctx.enqueue_function[_hzd_apply_gpu_kernel](
+                d_fld, d_tmp, d_lap, d_coef, Int64(nk), Int64(nj), Int64(ni), is_last,
+                grid_dim=g3d, block_dim=b3d,
+            )
+
+    ctx.enqueue_copy(field.unsafe_ptr(), d_fld)
+    ctx.enqueue_copy(temp.unsafe_ptr(), d_tmp)
+    ctx.synchronize()
+    return PythonObject(None)
+
+
+# --------------------------------------------------------------------------- #
+# 7. GPU fislp_rhs: 3-D (i, j, k) grid for explicit FISL-P RHS (Ru..Rf)
+# --------------------------------------------------------------------------- #
+def _fislp_rhs_gpu_kernel(
+    ru: Pointer[Float64, MutAnyOrigin],
+    rv: Pointer[Float64, MutAnyOrigin],
+    rc: Pointer[Float64, MutAnyOrigin],
+    rt: Pointer[Float64, MutAnyOrigin],
+    rw: Pointer[Float64, MutAnyOrigin],
+    rf: Pointer[Float64, MutAnyOrigin],
+    u: Pointer[Float64, MutAnyOrigin],
+    v: Pointer[Float64, MutAnyOrigin],
+    w: Pointer[Float64, MutAnyOrigin],
+    t: Pointer[Float64, MutAnyOrigin],
+    zd: Pointer[Float64, MutAnyOrigin],
+    s: Pointer[Float64, MutAnyOrigin],
+    sl: Pointer[Float64, MutAnyOrigin],
+    q: Pointer[Float64, MutAnyOrigin],
+    fip: Pointer[Float64, MutAnyOrigin],
+    mu: Pointer[Float64, MutAnyOrigin],
+    b_m: Pointer[Float64, MutAnyOrigin],
+    c_m: Pointer[Float64, MutAnyOrigin],
+    idz_m: Pointer[Float64, MutAnyOrigin],
+    dbdz_m: Pointer[Float64, MutAnyOrigin],
+    dcdz_m: Pointer[Float64, MutAnyOrigin],
+    wp_M: Pointer[Float64, MutAnyOrigin],
+    wm_M: Pointer[Float64, MutAnyOrigin],
+    wp_C: Pointer[Float64, MutAnyOrigin],
+    wm_C: Pointer[Float64, MutAnyOrigin],
+    wpstar: Pointer[Float64, MutAnyOrigin],
+    wmstar: Pointer[Float64, MutAnyOrigin],
+    wp_t: Pointer[Float64, MutAnyOrigin],
+    wm_t: Pointer[Float64, MutAnyOrigin],
+    onezero: Pointer[Float64, MutAnyOrigin],
+    nk64: Int64,
+    nj64: Int64,
+    ni64: Int64,
+    inv_dx: Float64,
+    inv_dy: Float64,
+    tstr: Float64,
+    inv_t: Float64,
+    beta: Float64,
+    bar1: Float64,
+    hydrostatic64: Int64,
+):
+    var nk = Int(nk64)
+    var nj = Int(nj64)
+    var ni = Int(ni64)
+    var i = Int(block_idx.x * block_dim.x + thread_idx.x)
+    var j = Int(block_idx.y * block_dim.y + thread_idx.y)
+    var k = Int(block_idx.z * block_dim.z + thread_idx.z)
+    if i >= ni or j >= nj or k >= nk:
+        return
+
+    var km = k - 1 if k > 0 else 0
+    var ip = i + 1 if i + 1 < ni else 0
+    var im = i - 1 if i > 0 else ni - 1
+    var jp = j + 1 if j + 1 < nj else 0
+    var jm = j - 1 if j > 0 else nj - 1
+
+    var plane = nj * ni
+    var row = j * ni
+    var row_p = jp * ni
+    var row_m = jm * ni
+    var k_base = k * plane + row
+    var km_base = km * plane + row
+    var kp1_base = (k + 1) * plane + row
+    var k_base_p = k * plane + row_p
+    var km_base_p = km * plane + row_p
+    var k_base_m = k * plane + row_m
+
+    var wpM = wp_M[unsafe_offset=k]
+    var wmM = wm_M[unsafe_offset=k]
+    var wpC = wp_C[unsafe_offset=k]
+    var wmC = wm_C[unsafe_offset=k]
+    var wps = wpstar[unsafe_offset=k]
+    var wms = wmstar[unsafe_offset=k]
+    var wpt = wp_t[unsafe_offset=k]
+    var wmt = wm_t[unsafe_offset=k]
+    var oz = onezero[unsafe_offset=k]
+    var idzm = idz_m[unsafe_offset=k]
+    var dbm = dbdz_m[unsafe_offset=k]
+    var dcm = dcdz_m[unsafe_offset=k]
+    var bm = b_m[unsafe_offset=k]
+    var cm = c_m[unsafe_offset=k]
+    var bm1 = b_m[unsafe_offset=k + 1]
+    var cm1 = c_m[unsafe_offset=k + 1]
+    var bmk = b_m[unsafe_offset=km]
+    var cmk = c_m[unsafe_offset=km]
+
+    var ti = t[unsafe_offset=k_base + i]
+    var tkm = t[unsafe_offset=km_base + i]
+    var mui = mu[unsafe_offset=k_base + i]
+    var mukm = mu[unsafe_offset=km_base + i]
+    var tz_ij = wpM * ti + wmM * tkm
+    var tz_ip = wpM * t[unsafe_offset=k_base + ip] + wmM * t[unsafe_offset=km_base + ip]
+    var muz_ij = wpM * mui + wmM * mukm
+    var muz_ip = wpM * mu[unsafe_offset=k_base + ip] + wmM * mu[unsafe_offset=km_base + ip]
+    var t_u = Float64(0.5) * (tz_ij + tz_ip)
+    var mu_u = Float64(0.5) * (muz_ij + muz_ip)
+
+    var si = s[unsafe_offset=row + i]
+    var sli = sl[unsafe_offset=row + i]
+    var bspq_i = bm * si + cm * sli + q[unsafe_offset=k_base + i]
+    var bspq_ip = bm * s[unsafe_offset=row + ip] + cm * sl[unsafe_offset=row + ip] + q[unsafe_offset=k_base + ip]
+    var fi_k = fip[unsafe_offset=k_base + i]
+    ru[unsafe_offset=k_base + i] = inv_t * u[unsafe_offset=k_base + i] - beta * (
+        RGASD * t_u * (bspq_ip - bspq_i) * inv_dx
+        + (Float64(1.0) + mu_u) * (fip[unsafe_offset=k_base + ip] - fi_k) * inv_dx
+    )
+
+    var tz_jp = wpM * t[unsafe_offset=k_base_p + i] + wmM * t[unsafe_offset=km_base_p + i]
+    var muz_jp = wpM * mu[unsafe_offset=k_base_p + i] + wmM * mu[unsafe_offset=km_base_p + i]
+    var t_v = Float64(0.5) * (tz_ij + tz_jp)
+    var mu_v = Float64(0.5) * (muz_ij + muz_jp)
+    var bspq_jp = bm * s[unsafe_offset=row_p + i] + cm * sl[unsafe_offset=row_p + i] + q[unsafe_offset=k_base_p + i]
+    rv[unsafe_offset=k_base + i] = inv_t * v[unsafe_offset=k_base + i] - beta * (
+        RGASD * t_v * (bspq_jp - bspq_i) * inv_dy
+        + (Float64(1.0) + mu_v) * (fip[unsafe_offset=k_base_p + i] - fi_k) * inv_dy
+    )
+
+    var bspq_kp1 = bm1 * si + cm1 * sli + q[unsafe_offset=kp1_base + i]
+    var bspq_km = bmk * si + cmk * sli + q[unsafe_offset=km_base + i]
+    var w1b = wps * bspq_kp1 + wms * Float64(0.5) * (bspq_i + bspq_km)
+    var bspq_barz = wpt * w1b + wmt * bspq_i
+    var zdi = zd[unsafe_offset=k_base + i]
+    var zdkm = zd[unsafe_offset=km_base + i]
+    var zd_star = wps * zdi + wms * zdkm
+    rt[unsafe_offset=k_base + i] = (
+        inv_t * (log(ti / tstr) - bar1 * CAPPA * bspq_barz)
+        + beta * CAPPA * zd_star
+    )
+
+    var hdiv = (u[unsafe_offset=k_base + i] - u[unsafe_offset=k_base + im]) * inv_dx + (
+        v[unsafe_offset=k_base + i] - v[unsafe_offset=k_base_m + i]
+    ) * inv_dy
+    var tdiv = (
+        hdiv
+        + (zdi - oz * zdkm) * idzm
+        + wpC * zdi
+        + wmC * oz * zdkm
+    )
+    var log_m = log(Float64(1.0) + dbm * si + dcm * sli)
+    rc[unsafe_offset=k_base + i] = (
+        inv_t * (bar1 * (bm * si + cm * sli) + log_m)
+        - beta * tdiv
+    )
+
+    var wi = w[unsafe_offset=k_base + i]
+    if Int(hydrostatic64) != 0:
+        rw[unsafe_offset=k_base + i] = Float64(0.0)
+    else:
+        rw[unsafe_offset=k_base + i] = inv_t * wi + beta * GRAV * mui
+
+    var fi_kp1 = fip[unsafe_offset=kp1_base + i]
+    var fi_km = fip[unsafe_offset=km_base + i]
+    var w1f = wps * fi_kp1 + wms * Float64(0.5) * (fi_k + fi_km)
+    var fi_barz = wpt * w1f + wmt * fi_k
+    rf[unsafe_offset=k_base + i] = (
+        inv_t * fi_barz
+        + beta * RGASD * tstr * zd_star
+        + beta * GRAV * wi
+    )
+
+
+def py_gpu_fislp_rhs(
+    ru_arr: PythonObject,
+    rv_arr: PythonObject,
+    rc_arr: PythonObject,
+    rt_arr: PythonObject,
+    rw_arr: PythonObject,
+    rf_arr: PythonObject,
+    u_arr: PythonObject,
+    v_arr: PythonObject,
+    w_arr: PythonObject,
+    t_arr: PythonObject,
+    zd_arr: PythonObject,
+    s_arr: PythonObject,
+    sl_arr: PythonObject,
+    q_arr: PythonObject,
+    fip_arr: PythonObject,
+    mu_arr: PythonObject,
+    bm_arr: PythonObject,
+    cm_arr: PythonObject,
+    idzm_arr: PythonObject,
+    dbm_arr: PythonObject,
+    dcm_arr: PythonObject,
+    wpM_arr: PythonObject,
+    wmM_arr: PythonObject,
+    wpC_arr: PythonObject,
+    wmC_arr: PythonObject,
+    wps_arr: PythonObject,
+    wms_arr: PythonObject,
+    wpt_arr: PythonObject,
+    wmt_arr: PythonObject,
+    oz_arr: PythonObject,
+    meta: PythonObject,
+) raises -> PythonObject:
+    var nk = Int(py=meta[0])
+    var nj = Int(py=meta[1])
+    var ni = Int(py=meta[2])
+    var inv_dx = Float64(py=meta[3])
+    var inv_dy = Float64(py=meta[4])
+    var tstr = Float64(py=meta[5])
+    var inv_t = Float64(py=meta[6])
+    var beta = Float64(py=meta[7])
+    var bar1 = Float64(py=meta[8])
+    var hydro_int = Int(py=meta[9])
+    var n_repeats = 1
+    try:
+        n_repeats = max(1, Int(py=meta[10]))
+    except:
+        pass
+
+    var ru_o = _flat_numpy(ru_arr)
+    var rv_o = _flat_numpy(rv_arr)
+    var rc_o = _flat_numpy(rc_arr)
+    var rt_o = _flat_numpy(rt_arr)
+    var rw_o = _flat_numpy(rw_arr)
+    var rf_o = _flat_numpy(rf_arr)
+    var u_o = _flat_numpy(u_arr)
+    var v_o = _flat_numpy(v_arr)
+    var w_o = _flat_numpy(w_arr)
+    var t_o = _flat_numpy(t_arr)
+    var zd_o = _flat_numpy(zd_arr)
+    var s_o = _flat_numpy(s_arr)
+    var sl_o = _flat_numpy(sl_arr)
+    var q_o = _flat_numpy(q_arr)
+    var fip_o = _flat_numpy(fip_arr)
+    var mu_o = _flat_numpy(mu_arr)
+    var bm_o = _flat_numpy(bm_arr)
+    var cm_o = _flat_numpy(cm_arr)
+    var idzm_o = _flat_numpy(idzm_arr)
+    var dbm_o = _flat_numpy(dbm_arr)
+    var dcm_o = _flat_numpy(dcm_arr)
+    var wpM_o = _flat_numpy(wpM_arr)
+    var wmM_o = _flat_numpy(wmM_arr)
+    var wpC_o = _flat_numpy(wpC_arr)
+    var wmC_o = _flat_numpy(wmC_arr)
+    var wps_o = _flat_numpy(wps_arr)
+    var wms_o = _flat_numpy(wms_arr)
+    var wpt_o = _flat_numpy(wpt_arr)
+    var wmt_o = _flat_numpy(wmt_arr)
+    var oz_o = _flat_numpy(oz_arr)
+
+    var ru = from_numpy_array[DType.float64](ru_o)
+    var rv = from_numpy_array[DType.float64](rv_o)
+    var rc = from_numpy_array[DType.float64](rc_o)
+    var rt = from_numpy_array[DType.float64](rt_o)
+    var rw = from_numpy_array[DType.float64](rw_o)
+    var rf = from_numpy_array[DType.float64](rf_o)
+    var u = from_numpy_array[DType.float64](u_o)
+    var v = from_numpy_array[DType.float64](v_o)
+    var w = from_numpy_array[DType.float64](w_o)
+    var t = from_numpy_array[DType.float64](t_o)
+    var zd = from_numpy_array[DType.float64](zd_o)
+    var s = from_numpy_array[DType.float64](s_o)
+    var sl = from_numpy_array[DType.float64](sl_o)
+    var q = from_numpy_array[DType.float64](q_o)
+    var fip = from_numpy_array[DType.float64](fip_o)
+    var mu = from_numpy_array[DType.float64](mu_o)
+    var b_m = from_numpy_array[DType.float64](bm_o)
+    var c_m = from_numpy_array[DType.float64](cm_o)
+    var idz_m = from_numpy_array[DType.float64](idzm_o)
+    var dbdz_m = from_numpy_array[DType.float64](dbm_o)
+    var dcdz_m = from_numpy_array[DType.float64](dcm_o)
+    var wp_M = from_numpy_array[DType.float64](wpM_o)
+    var wm_M = from_numpy_array[DType.float64](wmM_o)
+    var wp_C = from_numpy_array[DType.float64](wpC_o)
+    var wm_C = from_numpy_array[DType.float64](wmC_o)
+    var wpstar = from_numpy_array[DType.float64](wps_o)
+    var wmstar = from_numpy_array[DType.float64](wms_o)
+    var wp_t = from_numpy_array[DType.float64](wpt_o)
+    var wm_t = from_numpy_array[DType.float64](wmt_o)
+    var onezero = from_numpy_array[DType.float64](oz_o)
+
+    var ctx = DeviceContext()
+    var d_ru = ctx.enqueue_create_buffer[DType.float64](len(ru))
+    var d_rv = ctx.enqueue_create_buffer[DType.float64](len(rv))
+    var d_rc = ctx.enqueue_create_buffer[DType.float64](len(rc))
+    var d_rt = ctx.enqueue_create_buffer[DType.float64](len(rt))
+    var d_rw = ctx.enqueue_create_buffer[DType.float64](len(rw))
+    var d_rf = ctx.enqueue_create_buffer[DType.float64](len(rf))
+    var d_u = ctx.enqueue_create_buffer[DType.float64](len(u))
+    var d_v = ctx.enqueue_create_buffer[DType.float64](len(v))
+    var d_w = ctx.enqueue_create_buffer[DType.float64](len(w))
+    var d_t = ctx.enqueue_create_buffer[DType.float64](len(t))
+    var d_zd = ctx.enqueue_create_buffer[DType.float64](len(zd))
+    var d_s = ctx.enqueue_create_buffer[DType.float64](len(s))
+    var d_sl = ctx.enqueue_create_buffer[DType.float64](len(sl))
+    var d_q = ctx.enqueue_create_buffer[DType.float64](len(q))
+    var d_fip = ctx.enqueue_create_buffer[DType.float64](len(fip))
+    var d_mu = ctx.enqueue_create_buffer[DType.float64](len(mu))
+    var d_bm = ctx.enqueue_create_buffer[DType.float64](len(b_m))
+    var d_cm = ctx.enqueue_create_buffer[DType.float64](len(c_m))
+    var d_idzm = ctx.enqueue_create_buffer[DType.float64](len(idz_m))
+    var d_dbm = ctx.enqueue_create_buffer[DType.float64](len(dbdz_m))
+    var d_dcm = ctx.enqueue_create_buffer[DType.float64](len(dcdz_m))
+    var d_wpM = ctx.enqueue_create_buffer[DType.float64](len(wp_M))
+    var d_wmM = ctx.enqueue_create_buffer[DType.float64](len(wm_M))
+    var d_wpC = ctx.enqueue_create_buffer[DType.float64](len(wp_C))
+    var d_wmC = ctx.enqueue_create_buffer[DType.float64](len(wm_C))
+    var d_wps = ctx.enqueue_create_buffer[DType.float64](len(wpstar))
+    var d_wms = ctx.enqueue_create_buffer[DType.float64](len(wmstar))
+    var d_wpt = ctx.enqueue_create_buffer[DType.float64](len(wp_t))
+    var d_wmt = ctx.enqueue_create_buffer[DType.float64](len(wm_t))
+    var d_oz = ctx.enqueue_create_buffer[DType.float64](len(onezero))
+
+    ctx.enqueue_copy(d_u, u.unsafe_ptr())
+    ctx.enqueue_copy(d_v, v.unsafe_ptr())
+    ctx.enqueue_copy(d_w, w.unsafe_ptr())
+    ctx.enqueue_copy(d_t, t.unsafe_ptr())
+    ctx.enqueue_copy(d_zd, zd.unsafe_ptr())
+    ctx.enqueue_copy(d_s, s.unsafe_ptr())
+    ctx.enqueue_copy(d_sl, sl.unsafe_ptr())
+    ctx.enqueue_copy(d_q, q.unsafe_ptr())
+    ctx.enqueue_copy(d_fip, fip.unsafe_ptr())
+    ctx.enqueue_copy(d_mu, mu.unsafe_ptr())
+    ctx.enqueue_copy(d_bm, b_m.unsafe_ptr())
+    ctx.enqueue_copy(d_cm, c_m.unsafe_ptr())
+    ctx.enqueue_copy(d_idzm, idz_m.unsafe_ptr())
+    ctx.enqueue_copy(d_dbm, dbdz_m.unsafe_ptr())
+    ctx.enqueue_copy(d_dcm, dcdz_m.unsafe_ptr())
+    ctx.enqueue_copy(d_wpM, wp_M.unsafe_ptr())
+    ctx.enqueue_copy(d_wmM, wm_M.unsafe_ptr())
+    ctx.enqueue_copy(d_wpC, wp_C.unsafe_ptr())
+    ctx.enqueue_copy(d_wmC, wm_C.unsafe_ptr())
+    ctx.enqueue_copy(d_wps, wpstar.unsafe_ptr())
+    ctx.enqueue_copy(d_wms, wmstar.unsafe_ptr())
+    ctx.enqueue_copy(d_wpt, wp_t.unsafe_ptr())
+    ctx.enqueue_copy(d_wmt, wm_t.unsafe_ptr())
+    ctx.enqueue_copy(d_oz, onezero.unsafe_ptr())
+
+    for _rep in range(n_repeats):
+        ctx.enqueue_function[_fislp_rhs_gpu_kernel](
+            d_ru, d_rv, d_rc, d_rt, d_rw, d_rf,
+            d_u, d_v, d_w, d_t, d_zd, d_s, d_sl, d_q, d_fip, d_mu,
+            d_bm, d_cm, d_idzm, d_dbm, d_dcm,
+            d_wpM, d_wmM, d_wpC, d_wmC, d_wps, d_wms, d_wpt, d_wmt, d_oz,
+            Int64(nk), Int64(nj), Int64(ni),
+            inv_dx, inv_dy, tstr, inv_t, beta, bar1, Int64(hydro_int),
+            grid_dim=((ni + 31) // 32, (nj + 3) // 4, nk),
+            block_dim=(32, 4, 1),
+        )
+
+    ctx.enqueue_copy(ru.unsafe_ptr(), d_ru)
+    ctx.enqueue_copy(rv.unsafe_ptr(), d_rv)
+    ctx.enqueue_copy(rc.unsafe_ptr(), d_rc)
+    ctx.enqueue_copy(rt.unsafe_ptr(), d_rt)
+    ctx.enqueue_copy(rw.unsafe_ptr(), d_rw)
+    ctx.enqueue_copy(rf.unsafe_ptr(), d_rf)
     ctx.synchronize()
     return PythonObject(None)
