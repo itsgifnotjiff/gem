@@ -60,7 +60,7 @@ def test_gpu_diag_fip_matches_cpu_mojo(hydrostatic: bool) -> None:
 
     ref = diag_fip(vg, s, sl, t, q, fis0, tstr=240.0, hydrostatic=hydrostatic)
     cand = gpu_diag_fip(vg, s, sl, t, q, fis0, tstr=240.0, hydrostatic=hydrostatic)
-    rep = evaluate_stage(StageName.DIAG.value, {"fip": cand}, {"fip": ref})
+    rep = evaluate_stage(StageName.GRID.value, {"fip": cand}, {"fip": ref})
     assert rep.passed, f"GPU diag_fip parity failed: {rep}"
 
 
@@ -113,13 +113,13 @@ def test_gpu_diag_mu_and_hzd_match_cpu_mojo() -> None:
 
     ref_mu = diag_mu(vg, q, s, sl)
     cand_mu = gpu_diag_mu(vg, q, s, sl)
-    rep_mu = evaluate_stage(StageName.DIAG.value, {"mu": cand_mu}, {"mu": ref_mu})
+    rep_mu = evaluate_stage(StageName.GRID.value, {"mu": cand_mu}, {"mu": ref_mu})
     assert rep_mu.passed, f"GPU diag_mu parity failed: {rep_mu}"
 
     field = rng.normal(0.0, 1.0, (nk, nj, ni))
-    geom = cartesian_geom(nj)
-    coef, niter = diffusion_params_from_lnr(lnr=0.1, pwr=4)
-    ref_hzd = apply_horizontal_diffusion(field, geom, coef, pwr=4, niter=niter)
+    geom = cartesian_geom(nj, 1000.0, 1000.0)
+    coef, niter = diffusion_params_from_lnr(lnr=0.1, pwr=4, dx=1000.0, dy=1000.0)
+    ref_hzd = apply_horizontal_diffusion(field, pwr=4, coef=coef, niter=niter, geom=geom)
     cand_hzd = gpu_hzd_del2n(field, geom, np.full(nk, coef), pwr=4, niter=niter)
     rep_hzd = evaluate_stage(StageName.HZD.value, {"field": cand_hzd}, {"field": ref_hzd})
     assert rep_hzd.passed, f"GPU hzd_del2n parity failed: {rep_hzd}"

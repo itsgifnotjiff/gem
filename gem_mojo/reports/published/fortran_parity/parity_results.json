@@ -1,0 +1,78 @@
+{
+  "title": "GEM 5.2 Fortran Golden vs. gem_mojo Parity Report",
+  "passed": false,
+  "timestamp_utc": "2027-01-02 19:47:59 UTC",
+  "reference_label": "fortran-gem-5.2",
+  "candidate_label": "gem-mojo",
+  "gem_commit": "ea21c260",
+  "kernel": "DYNAMICS_FISL_P",
+  "precision_mode": "float64",
+  "stages": [
+    {
+      "stage": "RHS",
+      "passed": false,
+      "outcomes": [
+        {
+          "field": "orhsc",
+          "passed": true,
+          "l1_rel": 0.0,
+          "l2_rel": 0.0,
+          "linf_rel": 0.0,
+          "l2_tol": 1e-06,
+          "reasons": []
+        },
+        {
+          "field": "orhsf",
+          "passed": false,
+          "l1_rel": 2.0987907792658115e-06,
+          "l2_rel": 2.2689174334361347e-06,
+          "linf_rel": 3.2801638164813713e-06,
+          "l2_tol": 1e-06,
+          "reasons": [
+            "L2_rel=2.269e-06 > tol=1.000e-06"
+          ]
+        },
+        {
+          "field": "orhst",
+          "passed": true,
+          "l1_rel": 2.6536345750044225e-08,
+          "l2_rel": 3.075687660630914e-08,
+          "linf_rel": 4.784319682751744e-08,
+          "l2_tol": 1e-06,
+          "reasons": []
+        },
+        {
+          "field": "orhsu",
+          "passed": false,
+          "l1_rel": 0.0007882754508523309,
+          "l2_rel": 0.0006860509915914295,
+          "linf_rel": 0.000932058328980993,
+          "l2_tol": 1e-06,
+          "reasons": [
+            "L2_rel=6.861e-04 > tol=1.000e-06",
+            "Linf_rel=9.321e-04 > tol=1.000e-05"
+          ]
+        },
+        {
+          "field": "orhsv",
+          "passed": true,
+          "l1_rel": 0.0,
+          "l2_rel": 0.0,
+          "linf_rel": 0.0,
+          "l2_tol": 1e-06,
+          "reasons": []
+        },
+        {
+          "field": "orhsw",
+          "passed": true,
+          "l1_rel": 0.0,
+          "l2_rel": 0.0,
+          "linf_rel": 0.0,
+          "l2_tol": 1e-06,
+          "reasons": []
+        }
+      ],
+      "missing_in_candidate": []
+    }
+  ]
+}

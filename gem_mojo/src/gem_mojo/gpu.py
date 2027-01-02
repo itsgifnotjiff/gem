@@ -15,7 +15,8 @@ from ._mojo import get_kernels, mojo_available
 
 
 def _c64(arr: Any) -> np.ndarray:
-    return np.ascontiguousarray(arr, dtype=np.float64)
+    out = np.ascontiguousarray(arr, dtype=np.float64)
+    return out if out.flags.writeable else out.copy()
 
 
 def gpu_available() -> bool:

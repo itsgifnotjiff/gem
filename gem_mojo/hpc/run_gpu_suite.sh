@@ -16,7 +16,9 @@ REPO_ROOT="$(cd "${GEM_MOJO_ROOT}/.." && pwd)"
 cd "${REPO_ROOT}"
 
 if [[ -n "${ENV_SETUP_CMD:-}" ]]; then
+    set +u
     eval "${ENV_SETUP_CMD}"
+    set -u
 fi
 
 export PATH="${HOME}/.pixi/bin:${PATH}"
@@ -24,6 +26,11 @@ command -v pixi >/dev/null 2>&1 || {
     echo "ERROR: pixi not found on PATH (load pixi in caller environment or set ENV_SETUP_CMD)" >&2
     exit 1
 }
+if [[ -d "${GEM_MOJO_ROOT}/.pixi/envs/default" && -z "${PIXI_OFFLINE:-}" ]]; then
+    export PIXI_OFFLINE=true
+    export PIXI_FROZEN=true
+    export PIXI_NO_INSTALL=true
+fi
 
 GRIDS="${GRIDS:-medium,gdps}"
 ITERS="${ITERS:-5}"

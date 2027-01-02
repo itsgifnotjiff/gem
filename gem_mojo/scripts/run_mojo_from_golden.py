@@ -105,6 +105,18 @@ def run_mojo_rhs_from_golden(
         "orhsw": rhs["rw"],
         "orhsf": rhs["rf"],
     }
+    # For LAM Fortran dumps, fislp_rhs leaves the outer pilot halo uncomputed (0.0).
+    # Mask candidate pilot cells where the Fortran golden interior is identically zero.
+    if (not man.is_yinyang) and ("orhst" in golden.arrays):
+        mass_active = np.any(np.abs(golden.arrays["orhst"]) > 0.0, axis=0)
+        if np.any(mass_active) and not np.all(mass_active):
+            for name in list(arrays):
+                if name in golden.arrays:
+                    field_active = np.any(np.abs(golden.arrays[name]) > 0.0, axis=0)
+                    mask = field_active if np.any(field_active) else mass_active
+                else:
+                    mask = mass_active
+                arrays[name] = np.where(mask[None, :, :], arrays[name], 0.0)
     specs = {
         name: TensorSpec(
             name=name,

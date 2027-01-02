@@ -49,6 +49,7 @@ from gem_mojo_kernels.fislh import (
 from gem_mojo_kernels.mach_column import (
     py_mach_vert_diff_tridiag,
     py_mach_adom2kpp_ros2,
+    py_mach_cam2bins_step,
 )
 from gem_mojo_kernels.gpu_kernels import (
     py_gpu_available,
@@ -101,6 +102,7 @@ def PyInit_gem_mojo_kernels() abi("C") -> PythonObject:
         # Phase 7.2: GEM-MACH 3.2 column chemistry & vertical diffusion
         m.def_function[py_mach_vert_diff_tridiag]("mach_vert_diff_tridiag")
         m.def_function[py_mach_adom2kpp_ros2]("mach_adom2kpp_ros2")
+        m.def_function[py_mach_cam2bins_step]("mach_cam2bins_step")
         # Stage 3: MAX 26.7 GPU kernels
         m.def_function[py_gpu_available]("gpu_available")
         m.def_function[py_gpu_diag_fip_fislp]("gpu_diag_fip_fislp")

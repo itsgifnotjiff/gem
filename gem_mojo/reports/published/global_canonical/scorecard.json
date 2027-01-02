@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "backend": "mojo",
+    "platform": "linux-x86_64",
+    "timestamp_utc": "2027-01-02T19:51:58Z",
+    "overall_passed": true,
+    "sterile": true
+  },
+  "cases": [
+    {
+      "case": "williamson_case1_yyg_scalar",
+      "shape": "2x4x32x48",
+      "metric_name": "pilot_L2_rel",
+      "metric_value": 8.345675289942876e-07,
+      "tolerance": 0.001,
+      "passed": true
+    },
+    {
+      "case": "williamson_case2_yyg_psadj",
+      "shape": "2x4x32x48",
+      "metric_name": "mass_rel_drift",
+      "metric_value": 0.0,
+      "tolerance": 1e-13,
+      "passed": true
+    },
+    {
+      "case": "dcmip_schar_fislh_15pt",
+      "shape": "12x8x24",
+      "metric_name": "fgmres_rel_res",
+      "metric_value": 8.974599085300768e-12,
+      "tolerance": 1e-09,
+      "passed": true
+    }
+  ]
+}

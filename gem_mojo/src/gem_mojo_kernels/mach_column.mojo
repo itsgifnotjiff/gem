@@ -9,7 +9,8 @@
 # ===----------------------------------------------------------------------=== #
 
 from std.algorithm import vectorize
-from std.math import abs, exp, max, min
+from std.ffi import external_call
+from std.math import abs, exp, max, min, sqrt
 from max.algorithm import parallelize
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
@@ -343,4 +344,114 @@ def py_mach_adom2kpp_ros2(
     )
     if _keep < 0:
         raise Error("py_mach_adom2kpp_ros2: impossible span length")
+    return PythonObject(None)
+
+
+def py_mach_cam2bins_step(
+    h_out_arr: PythonObject,
+    f_out_arr: PythonObject,
+    c_out_arr: PythonObject,
+    h_in_arr: PythonObject,
+    f_in_arr: PythonObject,
+    c_in_arr: PythonObject,
+    t_arr: PythonObject,
+    rh_arr: PythonObject,
+    meta: PythonObject,
+) raises -> PythonObject:
+    """CAM2BINS H2SO4 condensation + Brownian coagulation (batched over nk * ncol).
+
+    meta = (n_total, dt, e0_um, e1_um, e2_um)
+    """
+    var n_total = Int(py=meta[0])
+    var dt = Float64(py=meta[1])
+    var e0 = Float64(py=meta[2])
+    var e1 = Float64(py=meta[3])
+    var e2 = Float64(py=meta[4])
+
+    var r_fine = Float64(0.5) * sqrt(e0 * e1)
+    var r_coarse = Float64(0.5) * sqrt(e1 * e2)
+    var w_fine = Float64(1.0) / r_fine
+    var w_coarse = Float64(1.0) / r_coarse
+    var w_sum = w_fine + w_coarse
+    var frac_fine = w_fine / w_sum
+    var frac_coarse = w_coarse / w_sum
+
+    var ho_o = _flat_numpy(h_out_arr)
+    var fo_o = _flat_numpy(f_out_arr)
+    var co_o = _flat_numpy(c_out_arr)
+    var hi_o = _flat_numpy(h_in_arr)
+    var fi_o = _flat_numpy(f_in_arr)
+    var ci_o = _flat_numpy(c_in_arr)
+    var t_o = _flat_numpy(t_arr)
+    var rh_o = _flat_numpy(rh_arr)
+
+    var h_out = from_numpy_array[DType.float64](ho_o)
+    var f_out = from_numpy_array[DType.float64](fo_o)
+    var c_out = from_numpy_array[DType.float64](co_o)
+    var h_in = from_numpy_array[DType.float64](hi_o)
+    var f_in = from_numpy_array[DType.float64](fi_o)
+    var c_in = from_numpy_array[DType.float64](ci_o)
+    var temp = from_numpy_array[DType.float64](t_o)
+    var relh = from_numpy_array[DType.float64](rh_o)
+
+    var hop = h_out.unsafe_ptr()
+    var fop = f_out.unsafe_ptr()
+    var cop = c_out.unsafe_ptr()
+    var hip = h_in.unsafe_ptr()
+    var fip = f_in.unsafe_ptr()
+    var cip = c_in.unsafe_ptr()
+    var tp = temp.unsafe_ptr()
+    var rhp = relh.unsafe_ptr()
+
+    var nworkers = min(_effective_workers(), max(1, n_total))
+
+    def cam_work(wid: Int) {
+        mut hop, mut fop, mut cop,
+        imm hip, imm fip, imm cip, imm tp, imm rhp,
+        imm n_total, imm nworkers, imm dt, imm frac_fine, imm frac_coarse
+    }:
+        var chunk = (n_total + nworkers - 1) // nworkers
+        var start = wid * chunk
+        var end = min(start + chunk, n_total)
+        for idx in range(start, end):
+            var h0 = max(hip[unsafe_offset=idx], Float64(0.0))
+            var f0 = max(fip[unsafe_offset=idx], Float64(0.0))
+            var c0 = max(cip[unsafe_offset=idx], Float64(0.0))
+            var t_val = max(tp[unsafe_offset=idx], Float64(150.0))
+            var rh_val = min(max(rhp[unsafe_offset=idx], Float64(0.01)), Float64(1.0))
+
+            var t_ratio = t_val / Float64(273.15)
+            var t_pow = external_call["pow", Float64](t_ratio, Float64(1.75))
+            var k_cond = Float64(4.0e-4) * t_pow * (Float64(0.35) + Float64(0.65) * rh_val)
+            var h1 = h0 * exp(-k_cond * dt)
+            var condensed = h0 - h1
+            var f1 = f0 + condensed * frac_fine
+            var c1 = c0 + condensed * frac_coarse
+
+            var k_coag = Float64(2.5e-5) * t_ratio * (Float64(0.5) + Float64(0.5) * rh_val)
+            var remain = exp(-k_coag * dt)
+            var transfer = f1 * (Float64(1.0) - remain)
+            var f2 = f1 - transfer
+            var c2 = c1 + transfer
+
+            var s0 = h0 + f0 + c0
+            var s2 = h1 + f2 + c2
+            if s2 > Float64(0.0):
+                var sc = s0 / s2
+                h1 = max(h1 * sc, Float64(0.0))
+                f2 = max(f2 * sc, Float64(0.0))
+                c2 = max(c2 * sc, Float64(0.0))
+            else:
+                h1 = Float64(0.0)
+                f2 = Float64(0.0)
+                c2 = max(s0, Float64(0.0))
+
+            hop[unsafe_offset=idx] = h1
+            fop[unsafe_offset=idx] = f2
+            cop[unsafe_offset=idx] = c2
+
+    parallelize(cam_work, nworkers)
+    var _keep = len(h_out) + len(f_out) + len(c_out) + len(h_in) + len(f_in) + len(c_in) + len(temp) + len(relh)
+    if _keep < 0:
+        raise Error("py_mach_cam2bins_step: impossible span length")
     return PythonObject(None)

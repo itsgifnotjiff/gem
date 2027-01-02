@@ -83,8 +83,8 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
         fis0 = rng.uniform(0.0, 5000.0, (nj, ni))
         p = rng.normal(0.0, 1.0, (nk, nj, ni))
         stencil = rng.normal(0.0, 0.1, (nk, nj, ni, 15))
-        geom = cartesian_geom(nj)
-        hzd_coef, hzd_niter = diffusion_params_from_lnr(lnr=0.1, pwr=4)
+        geom = cartesian_geom(nj, 1000.0, 1000.0)
+        hzd_coef, hzd_niter = diffusion_params_from_lnr(lnr=0.1, pwr=4, dx=1000.0, dy=1000.0)
         hzd_coef_arr = np.full(nk, hzd_coef, dtype=np.float64)
 
         st = FISLPState(
@@ -143,7 +143,7 @@ def run_gpu_bench(grids: Sequence[str], iters: int, out_dir: Path) -> dict[str, 
             ),
             (
                 "hzd_del2n",
-                lambda: apply_horizontal_diffusion(p, geom, hzd_coef, pwr=4, niter=hzd_niter),
+                lambda: apply_horizontal_diffusion(p, pwr=4, coef=hzd_coef, niter=hzd_niter, geom=geom),
                 lambda: gpu_hzd_del2n(p, geom, hzd_coef_arr, pwr=4, niter=hzd_niter),
                 None,
             ),

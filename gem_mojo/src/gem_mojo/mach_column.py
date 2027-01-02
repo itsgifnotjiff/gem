@@ -543,6 +543,21 @@ def cam2bins_aerosol_step(
     if temp.shape != h0.shape or relh.shape != h0.shape:
         raise ValueError("t and rh must match tracer shape")
 
+    fn = _mojo_fn("mach_cam2bins_step")
+    if fn is not None:
+        h_out = np.empty_like(h0)
+        f_out = np.empty_like(f0)
+        c_out = np.empty_like(c0)
+        fn(
+            h_out, f_out, c_out, h0, f0, c0, temp, relh,
+            (int(h0.size), float(dt), float(bin_edges_um[0]), float(bin_edges_um[1]), float(bin_edges_um[2])),
+        )
+        out = {name: np.array(arr, dtype=np.float64, copy=True) for name, arr in tracers.items()}
+        out["H2SO4"] = h_out
+        out["SO4_fine"] = f_out
+        out["SO4_coarse"] = c_out
+        return out
+
     r_fine = 0.5 * np.sqrt(bin_edges_um[0] * bin_edges_um[1])
     r_coarse = 0.5 * np.sqrt(bin_edges_um[1] * bin_edges_um[2])
     w_fine = 1.0 / r_fine
