@@ -1,0 +1,145 @@
+{
+  "backend": "canonical-python-oracle",
+  "dt": 10.0,
+  "extra": {},
+  "gem_commit": "ea21c260",
+  "halox": 0,
+  "haloy": 0,
+  "hydrostatic": false,
+  "is_yinyang": false,
+  "kernel": "DYNAMICS_FISL_P",
+  "ni": 8,
+  "nj": 6,
+  "nk": 12,
+  "precision_mode": "float64",
+  "schema_version": "1.0.0",
+  "stage": "INIT",
+  "step": 1,
+  "tensors": {
+    "fis0": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "fis0",
+      "sha256": "9ca7e1b769a7f5ce92b51c92698bc21bfe637337265773e84bb5d4812d9b5764",
+      "shape": [
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "hyb": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "hyb",
+      "sha256": "60cbed8d23a3a9eb14a242afb005563a71b9e7af03da24480b958e66f021e7da",
+      "shape": [
+        12
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "q": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "q",
+      "sha256": "3b628fecece8197f561fb51e00f8fb1ad33c4e4bc3ff7b0a5d8ba1eb9ed8cb49",
+      "shape": [
+        13,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "s": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "s",
+      "sha256": "a1a4f5721c1c4610af7f71078f3a68c330536d679803b0e0507ee8dc10c5dfca",
+      "shape": [
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "sl": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "sl",
+      "sha256": "a1a4f5721c1c4610af7f71078f3a68c330536d679803b0e0507ee8dc10c5dfca",
+      "shape": [
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "t": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "t",
+      "sha256": "22ba62cdc77acf17cc00030063d9aa5647122cfcdde3d9d9d144d57a7a83a8c4",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "u": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "u",
+      "sha256": "606f558e014930f9c1669f03c71c28945c4631568e39cd308c6c7f4077c7bfb9",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "v": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "v",
+      "sha256": "606f558e014930f9c1669f03c71c28945c4631568e39cd308c6c7f4077c7bfb9",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "w": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "w",
+      "sha256": "606f558e014930f9c1669f03c71c28945c4631568e39cd308c6c7f4077c7bfb9",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "zd": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "zd",
+      "sha256": "606f558e014930f9c1669f03c71c28945c4631568e39cd308c6c7f4077c7bfb9",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    }
+  }
+}

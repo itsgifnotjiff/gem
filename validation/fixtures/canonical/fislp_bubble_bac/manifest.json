@@ -1,0 +1,110 @@
+{
+  "backend": "canonical-python-oracle",
+  "dt": 10.0,
+  "extra": {},
+  "gem_commit": "ea21c260",
+  "halox": 0,
+  "haloy": 0,
+  "hydrostatic": false,
+  "is_yinyang": false,
+  "kernel": "DYNAMICS_FISL_P",
+  "ni": 8,
+  "nj": 6,
+  "nk": 12,
+  "precision_mode": "float64",
+  "schema_version": "1.0.0",
+  "stage": "BAC",
+  "step": 1,
+  "tensors": {
+    "q": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "q",
+      "sha256": "4efaaa7f1e94a9a0ee681e87f91510253f18ed837d6c17c8a18d378a142a65db",
+      "shape": [
+        13,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "s": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "s",
+      "sha256": "0ab1bc67ea5f3d38742fd3df40a30ac666d42aea0f93474003f4433fa5b56ac4",
+      "shape": [
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "t": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "t",
+      "sha256": "c76c8c0db2e7394c3e2895331f452a54b5d7cafa5f2ca786a2181d271ff8759a",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "u": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "u",
+      "sha256": "509315de9e0ce4d8d3d6731b4d6cae3b964da8e6e27c3917cad2f30165c59da5",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "v": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "v",
+      "sha256": "9c465aa990c0da69fd7bf47dd27976f92b090d1dc8c87eea2a583ca5d3a3e1ca",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "w": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "w",
+      "sha256": "cfc7512678edf76fa5f1b1d9a1833a5d64355d2ceb11bd4ea234a5eaf3cb7201",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "zd": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "zd",
+      "sha256": "d4639411dfd25d2d87f46dad92aa5d6a31a89b3d8fa11bd79e60fc89c0fa3442",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    }
+  }
+}

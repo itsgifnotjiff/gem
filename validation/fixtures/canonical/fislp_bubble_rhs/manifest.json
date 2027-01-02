@@ -1,0 +1,98 @@
+{
+  "backend": "canonical-python-oracle",
+  "dt": 10.0,
+  "extra": {},
+  "gem_commit": "ea21c260",
+  "halox": 0,
+  "haloy": 0,
+  "hydrostatic": false,
+  "is_yinyang": false,
+  "kernel": "DYNAMICS_FISL_P",
+  "ni": 8,
+  "nj": 6,
+  "nk": 12,
+  "precision_mode": "float64",
+  "schema_version": "1.0.0",
+  "stage": "RHS",
+  "step": 1,
+  "tensors": {
+    "rc": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "rc",
+      "sha256": "606f558e014930f9c1669f03c71c28945c4631568e39cd308c6c7f4077c7bfb9",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "rf": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "rf",
+      "sha256": "bac80c0942eb17effc9658705024b222a05a784865995b633372e58526825c65",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "rt": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "rt",
+      "sha256": "0c207782a1df2c6e31e21477bb81fb77dcf76f49850d13aca38c817b2fefd790",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "ru": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "ru",
+      "sha256": "c71531d726f65aa5240b6d18a0c5dbeee5d5b65c77cf004ec480c2021e7af6d5",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "rv": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "rv",
+      "sha256": "4bd1bf3ceed8168cb8960ccb130a5f89fce7bcef34dc51949e5c04190c540450",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    },
+    "rw": {
+      "dtype": "float64",
+      "filename": "tensors.npz",
+      "name": "rw",
+      "sha256": "606f558e014930f9c1669f03c71c28945c4631568e39cd308c6c7f4077c7bfb9",
+      "shape": [
+        12,
+        6,
+        8
+      ],
+      "staggering": "M",
+      "units": ""
+    }
+  }
+}

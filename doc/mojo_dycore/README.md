@@ -79,6 +79,7 @@ GEM 5.2 contains **two** complete dynamical core kernels selected by `Dynamics_K
 | [mojo12_preflight_audit.md](mojo12_preflight_audit.md) | Static Mojo 1.2 / MAX 26.7 pre-flight audit of all kernel files | Mojo/HPC engineers |
 | [10_colleague_onboarding_guide.md](10_colleague_onboarding_guide.md) | Colleague quickstart: Pixi setup, `gem-val` scorecards, canonical runs, `boreal-io` FST ingest, custom column physics/chem | ECCC scientists & collaborators |
 | [11_max_gpu_migration_guide.md](11_max_gpu_migration_guide.md) | Blueprint for lifting CPU Mojo 1.2 kernels to MAX GPU `@compiler.register` custom ops (`LayoutTensor`, `DeviceContext`) | GPU/MAX performance engineers |
+| [12_external_contributor_guide.md](12_external_contributor_guide.md) | Zero-HPC contributor setup (`pixi run -e pydev test` / `pip`), offline canonical fixtures, and laptop-friendly workstreams | External / non-HPC contributors (Windows, macOS, Linux) |
 | [gem_mojo/reports/published/README.md](../../gem_mojo/reports/published/README.md) | Sterile, push-safe compute-node benchmark, validation, and Fortran parity scorecards (gated by `check_sterile.py`) | Collaborators, reviewers, CI |
 
 ---

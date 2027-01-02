@@ -23,3 +23,4 @@ pixi run test             # Validates Mojo kernels against validation/gem_val (<
 - **Portable compute runner:** `gem_mojo/hpc/run_compute_suite.sh` (scheduler-agnostic, sterile by default; accepts optional runtime `ENV_SETUP_CMD` for site toolchains without hardcoding internal paths).
 - **Published sterile results:** [reports/published/README.md](reports/published/README.md) (CPU thread-scaling benchmarks, validation self-tests, and Fortran GEM 5.2 parity scorecards).
 - **Pre-push sterility gate:** `pixi run check-sterile` (or `python3 scripts/check_sterile.py --git-diff --paths reports/published hpc scripts ../validation/hpc`).
+- **Non-HPC / Laptop contributors (Windows, macOS, Linux):** Run `pixi run -e pydev test` (no MAX/Mojo or HPC required) and see [doc/mojo_dycore/12_external_contributor_guide.md](../doc/mojo_dycore/12_external_contributor_guide.md).
