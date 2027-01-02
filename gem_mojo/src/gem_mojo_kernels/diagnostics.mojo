@@ -105,12 +105,13 @@ def py_diag_fip_fislp(
         var j0 = jid * chunk
         var j1 = min(j0 + chunk, nj)
         var plane = nj * ni
+        var fip_w = fip_p
         for j in range(j0, j1):
             var row_off = j * ni
             var srf_base = nk * plane + row_off
 
-            def init_srf[w: Int](i: Int) {imm fip_p, imm fis0_p, imm srf_base, imm row_off}:
-                fip_p.unsafe_store(srf_base + i, fis0_p.unsafe_load[width=w](row_off + i))
+            def init_srf[w: Int](i: Int) {mut fip_w, imm fis0_p, imm srf_base, imm row_off}:
+                fip_w.unsafe_store(srf_base + i, fis0_p.unsafe_load[width=w](row_off + i))
 
             vectorize[SIMD_F64](ni, init_srf)
 
@@ -124,7 +125,7 @@ def py_diag_fip_fislp(
                 var kp1_base = (k + 1) * plane + row_off
                 if hydrostatic:
                     def hydro_vec[w: Int](i: Int) {
-                        imm fip_p, imm s_p, imm sl_p, imm t_p,
+                        mut fip_w, imm s_p, imm sl_p, imm t_p,
                         imm k_base, imm kp1_base, imm row_off,
                         imm w1, imm db, imm dc, imm tstr
                     }:
@@ -134,11 +135,11 @@ def py_diag_fip_fislp(
                             + SIMD[DType.float64, w](dc) * sl_p.unsafe_load[width=w](row_off + i)
                         )
                         var val = (
-                            fip_p.unsafe_load[width=w](kp1_base + i)
+                            fip_w.unsafe_load[width=w](kp1_base + i)
                             + SIMD[DType.float64, w](w1)
                             * (t_p.unsafe_load[width=w](k_base + i) * metric - SIMD[DType.float64, w](tstr))
                         )
-                        fip_p.unsafe_store(k_base + i, val)
+                        fip_w.unsafe_store(k_base + i, val)
 
                     vectorize[SIMD_F64](ni, hydro_vec)
                 else:
@@ -149,7 +150,7 @@ def py_diag_fip_fislp(
                     var wmt = wmt_p[unsafe_offset=k] * oz_p[unsafe_offset=k]
 
                     def nh_vec[w: Int](i: Int) {
-                        imm fip_p, imm s_p, imm sl_p, imm t_p, imm q_p,
+                        mut fip_w, imm s_p, imm sl_p, imm t_p, imm q_p,
                         imm k_base, imm kp1_base, imm km_base, imm row_off,
                         imm w1, imm db, imm dc, imm tstr,
                         imm wps, imm wms, imm wpt, imm wmt
@@ -168,11 +169,11 @@ def py_diag_fip_fislp(
                             + SIMD[DType.float64, w](dc) * sl_p.unsafe_load[width=w](row_off + i)
                         )
                         var val = (
-                            fip_p.unsafe_load[width=w](kp1_base + i)
+                            fip_w.unsafe_load[width=w](kp1_base + i)
                             + SIMD[DType.float64, w](w1)
                             * (t_p.unsafe_load[width=w](k_base + i) * exp(-qbar) * metric - SIMD[DType.float64, w](tstr))
                         )
-                        fip_p.unsafe_store(k_base + i, val)
+                        fip_w.unsafe_store(k_base + i, val)
 
                     vectorize[SIMD_F64](ni, nh_vec)
 
@@ -273,8 +274,10 @@ def py_diag_mu_fislp(
             var wpt = wpt_p[unsafe_offset=k]
             var wmt = wmt_p[unsafe_offset=k]
 
+            var mu_w = mu_p
+
             def mu_vec[w: Int](i: Int) {
-                imm mu_p, imm q_p, imm s_p, imm sl_p,
+                mut mu_w, imm q_p, imm s_p, imm sl_p,
                 imm k_base, imm kp1_base, imm km_base, imm row_off,
                 imm idz, imm db, imm dc, imm wps, imm wms, imm wpt, imm wmt
             }:
@@ -293,7 +296,7 @@ def py_diag_mu_fislp(
                     + SIMD[DType.float64, w](wms * 0.5) * (qk + qkm)
                 )
                 qbar = SIMD[DType.float64, w](wpt) * qbar + SIMD[DType.float64, w](wmt) * qk
-                mu_p.unsafe_store(k_base + i, exp(qbar) * (dqdz + one) - one)
+                mu_w.unsafe_store(k_base + i, exp(qbar) * (dqdz + one) - one)
 
             vectorize[SIMD_F64](ni, mu_vec)
 

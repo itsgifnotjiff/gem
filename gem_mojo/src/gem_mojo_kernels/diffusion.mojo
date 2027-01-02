@@ -77,8 +77,10 @@ def _del2_row_5pt[
     )
 
     if ni > 2:
+        var dst_w = dst_p
+
         def vec_row[w: Int](ii: Int) {
-            imm dst_p, imm src_p, imm r_c, imm r_s, imm r_n,
+            mut dst_w, imm src_p, imm r_c, imm r_s, imm r_n,
             imm gc, imm gw, imm ge, imm gs, imm gn
         }:
             var i = 1 + ii
@@ -89,7 +91,7 @@ def _del2_row_5pt[
                 + SIMD[DType.float64, w](gs) * src_p.unsafe_load[width=w](r_s + i)
                 + SIMD[DType.float64, w](gn) * src_p.unsafe_load[width=w](r_n + i)
             )
-            dst_p.unsafe_store(r_c + i, v)
+            dst_w.unsafe_store(r_c + i, v)
 
         vectorize[SIMD_F64](ni - 2, vec_row)
 
@@ -208,20 +210,22 @@ def py_hzd_del2n_periodic(
         var chunk = (nk + nworkers - 1) // nworkers
         var k0 = wid * chunk
         var k1 = min(k0 + chunk, nk)
+        var fld_w = fld_p
+        var tmp_w = tmp_p
         for k in range(k0, k1):
             var k_base = k * plane
             var ck = coef_p[unsafe_offset=k]
             for _iter in range(niter):
                 for mm in range(1, dpwr + 1):
                     if mm == 1:
-                        def copy_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm k_base}:
-                            fld_p.unsafe_store(k_base + p, tmp_p.unsafe_load[width=w](k_base + p))
+                        def copy_vec[w: Int](p: Int) {mut fld_w, imm tmp_p, imm k_base}:
+                            fld_w.unsafe_store(k_base + p, tmp_p.unsafe_load[width=w](k_base + p))
                         vectorize[SIMD_F64](plane, copy_vec)
                     else:
-                        def diff_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm k_base}:
-                            tmp_p.unsafe_store(
+                        def diff_vec[w: Int](p: Int) {imm fld_p, mut tmp_w, imm k_base}:
+                            tmp_w.unsafe_store(
                                 k_base + p,
-                                fld_p.unsafe_load[width=w](k_base + p) - tmp_p.unsafe_load[width=w](k_base + p),
+                                fld_p.unsafe_load[width=w](k_base + p) - tmp_w.unsafe_load[width=w](k_base + p),
                             )
                         vectorize[SIMD_F64](plane, diff_vec)
 
@@ -229,21 +233,21 @@ def py_hzd_del2n_periodic(
                         _del2_row_5pt(lap_p, tmp_p, geom_p, k_base, j, nj, ni)
 
                     if mm == dpwr:
-                        def last_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm lap_p, imm k_base, imm ck}:
+                        def last_vec[w: Int](p: Int) {mut fld_w, mut tmp_w, imm lap_p, imm k_base, imm ck}:
                             var v = (
-                                fld_p.unsafe_load[width=w](k_base + p)
+                                fld_w.unsafe_load[width=w](k_base + p)
                                 + SIMD[DType.float64, w](ck) * lap_p.unsafe_load[width=w](k_base + p)
                             )
-                            fld_p.unsafe_store(k_base + p, v)
-                            tmp_p.unsafe_store(k_base + p, v)
+                            fld_w.unsafe_store(k_base + p, v)
+                            tmp_w.unsafe_store(k_base + p, v)
                         vectorize[SIMD_F64](plane, last_vec)
                     else:
-                        def mid_vec[w: Int](p: Int) {imm fld_p, imm tmp_p, imm lap_p, imm k_base, imm ck}:
+                        def mid_vec[w: Int](p: Int) {imm fld_p, mut tmp_w, imm lap_p, imm k_base, imm ck}:
                             var v = (
                                 fld_p.unsafe_load[width=w](k_base + p)
                                 + SIMD[DType.float64, w](ck) * lap_p.unsafe_load[width=w](k_base + p)
                             )
-                            tmp_p.unsafe_store(k_base + p, v)
+                            tmp_w.unsafe_store(k_base + p, v)
                         vectorize[SIMD_F64](plane, mid_vec)
 
     parallelize(level_work, nworkers)
@@ -307,13 +311,14 @@ def py_vspng_apply(
             var chunk = (nk_s + nworkers - 1) // nworkers
             var k0 = wid * chunk
             var k1 = min(k0 + chunk, nk_s)
+            var fld_w = fld_p
             for k in range(k0, k1):
                 var k_base = k * plane
                 var wk = w_p[unsafe_offset=k]
-                def scale_vec[w: Int](p: Int) {imm fld_p, imm k_base, imm wk}:
-                    fld_p.unsafe_store(
+                def scale_vec[w: Int](p: Int) {mut fld_w, imm k_base, imm wk}:
+                    fld_w.unsafe_store(
                         k_base + p,
-                        fld_p.unsafe_load[width=w](k_base + p) * SIMD[DType.float64, w](wk),
+                        fld_w.unsafe_load[width=w](k_base + p) * SIMD[DType.float64, w](wk),
                     )
                 vectorize[SIMD_F64](plane, scale_vec)
 
@@ -333,16 +338,17 @@ def py_vspng_apply(
         var chunk = (nk_s + nworkers - 1) // nworkers
         var k0 = wid * chunk
         var k1 = min(k0 + chunk, nk_s)
+        var fld_w = fld_p
         for k in range(k0, k1):
             var k_base = k * plane
             var ck = coef_p[unsafe_offset=k]
             for _iter in range(niter):
                 for j in range(nj):
                     _del2_row_5pt(lap_p, fld_p, geom_p, k_base, j, nj, ni)
-                def add_vec[w: Int](p: Int) {imm fld_p, imm lap_p, imm k_base, imm ck}:
-                    fld_p.unsafe_store(
+                def add_vec[w: Int](p: Int) {mut fld_w, imm lap_p, imm k_base, imm ck}:
+                    fld_w.unsafe_store(
                         k_base + p,
-                        fld_p.unsafe_load[width=w](k_base + p)
+                        fld_w.unsafe_load[width=w](k_base + p)
                         + SIMD[DType.float64, w](ck) * lap_p.unsafe_load[width=w](k_base + p),
                     )
                 vectorize[SIMD_F64](plane, add_vec)

@@ -107,8 +107,10 @@ def py_matvec_p_periodic(
 
             # Interior i in [1, ni - 1): unit-stride SIMD vectorize
             if ni > 2:
+                var ap_w = ap_p
+
                 def vec_body[w: Int](ii: Int) {
-                    imm ap_p, imm p_p, imm lz_p,
+                    mut ap_w, imm p_p, imm lz_p,
                     imm row_base, imm jm_base, imm jp_base, imm row_off,
                     imm plane, imm lz_row, imm nk, imm idx2, imm idy2
                 }:
@@ -132,7 +134,7 @@ def py_matvec_p_periodic(
                             acc += SIMD[DType.float64, w](lkm) * p_p.unsafe_load[width=w](
                                 m * plane + row_off + i
                             )
-                    ap_p.unsafe_store(row_base + i, acc)
+                    ap_w.unsafe_store(row_base + i, acc)
 
                 vectorize[SIMD_F64](ni - 2, vec_body)
 

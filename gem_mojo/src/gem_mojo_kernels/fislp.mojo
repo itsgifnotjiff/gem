@@ -331,8 +331,15 @@ def py_fislp_rhs(
 
             # Interior i in [1, ni - 1): branch-free SIMD vectorize
             if ni > 2:
+                var ru_w = ru_p
+                var rv_w = rv_p
+                var rc_w = rc_p
+                var rt_w = rt_p
+                var rw_w = rw_p
+                var rf_w = rf_p
+
                 def rhs_vec[w: Int](ii: Int) {
-                    imm ru_p, imm rv_p, imm rc_p, imm rt_p, imm rw_p, imm rf_p,
+                    mut ru_w, mut rv_w, mut rc_w, mut rt_w, mut rw_w, mut rf_w,
                     imm u_p, imm v_p, imm w_p, imm t_p, imm zd_p, imm s_p, imm sl_p, imm q_p,
                     imm fip_p, imm mu_p,
                     imm row, imm row_p, imm k_base, imm km_base, imm kp1_base,
@@ -372,7 +379,7 @@ def py_fislp_rhs(
                     var bspq_ip = bm_v * s_p.unsafe_load[width=w](row + i + 1) + cm_v * sl_p.unsafe_load[width=w](row + i + 1) + q_p.unsafe_load[width=w](k_base + i + 1)
                     var fi_k = fip_p.unsafe_load[width=w](k_base + i)
                     var ui = u_p.unsafe_load[width=w](k_base + i)
-                    ru_p.unsafe_store(
+                    ru_w.unsafe_store(
                         k_base + i,
                         inv_t_v * ui - beta_v * (
                             SIMD[DType.float64, w](RGASD) * t_u * (bspq_ip - bspq_i) * idx_v
@@ -386,7 +393,7 @@ def py_fislp_rhs(
                     var mu_v = half * (muz_ij + muz_jp)
                     var bspq_jp = bm_v * s_p.unsafe_load[width=w](row_p + i) + cm_v * sl_p.unsafe_load[width=w](row_p + i) + q_p.unsafe_load[width=w](k_base_p + i)
                     var vi = v_p.unsafe_load[width=w](k_base + i)
-                    rv_p.unsafe_store(
+                    rv_w.unsafe_store(
                         k_base + i,
                         inv_t_v * vi - beta_v * (
                             SIMD[DType.float64, w](RGASD) * t_v * (bspq_jp - bspq_i) * idy_v
@@ -405,7 +412,7 @@ def py_fislp_rhs(
                     var zdi = zd_p.unsafe_load[width=w](k_base + i)
                     var zdkm = zd_p.unsafe_load[width=w](km_base + i)
                     var zd_star = wps_v * zdi + wms_v * zdkm
-                    rt_p.unsafe_store(
+                    rt_w.unsafe_store(
                         k_base + i,
                         inv_t_v * (log(ti * SIMD[DType.float64, w](inv_tstr)) - SIMD[DType.float64, w](bar1 * CAPPA) * bspq_barz)
                         + SIMD[DType.float64, w](beta * CAPPA) * zd_star,
@@ -422,7 +429,7 @@ def py_fislp_rhs(
                         + SIMD[DType.float64, w](wmC * oz) * zdkm
                     )
                     var log_m = log(one + SIMD[DType.float64, w](dbm) * si + SIMD[DType.float64, w](dcm) * sli)
-                    rc_p.unsafe_store(
+                    rc_w.unsafe_store(
                         k_base + i,
                         inv_t_v * (SIMD[DType.float64, w](bar1) * (bm_v * si + cm_v * sli) + log_m)
                         - beta_v * tdiv,
@@ -430,15 +437,15 @@ def py_fislp_rhs(
 
                     var wi = w_p.unsafe_load[width=w](k_base + i)
                     if hydrostatic:
-                        rw_p.unsafe_store(k_base + i, SIMD[DType.float64, w](0.0))
+                        rw_w.unsafe_store(k_base + i, SIMD[DType.float64, w](0.0))
                     else:
-                        rw_p.unsafe_store(k_base + i, inv_t_v * wi + SIMD[DType.float64, w](beta * GRAV) * mui)
+                        rw_w.unsafe_store(k_base + i, inv_t_v * wi + SIMD[DType.float64, w](beta * GRAV) * mui)
 
                     var fi_kp1 = fip_p.unsafe_load[width=w](kp1_base + i)
                     var fi_km = fip_p.unsafe_load[width=w](km_base + i)
                     var w1f = wps_v * fi_kp1 + wms_v * half * (fi_k + fi_km)
                     var fi_barz = wpt_v * w1f + wmt_v * fi_k
-                    rf_p.unsafe_store(
+                    rf_w.unsafe_store(
                         k_base + i,
                         inv_t_v * fi_barz
                         + SIMD[DType.float64, w](beta * RGASD * tstr) * zd_star

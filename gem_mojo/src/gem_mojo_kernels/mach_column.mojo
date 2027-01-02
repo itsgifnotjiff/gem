@@ -77,15 +77,19 @@ def py_mach_vert_diff_tridiag(
             return
 
         # k = 0 forward init
+        var cp_w = cp_p
+        var dp_w = dp_p
+        var out_w = out_p
+
         def init_k0[w: Int](ii: Int) {
-            imm cp_p, imm dp_p, imm di_p, imm up_p, imm rh_p, imm c0
+            mut cp_w, mut dp_w, imm di_p, imm up_p, imm rh_p, imm c0
         }:
             var c = c0 + ii
             var d = di_p.unsafe_load[width=w](c)
             var eps = SIMD[DType.float64, w](1.0e-30)
-            var safe_d = (abs(d).lt(eps)).select(eps, d)
-            cp_p.unsafe_store(c, up_p.unsafe_load[width=w](c) / safe_d)
-            dp_p.unsafe_store(c, rh_p.unsafe_load[width=w](c) / safe_d)
+            var safe_d = max(d, eps)
+            cp_w.unsafe_store(c, up_p.unsafe_load[width=w](c) / safe_d)
+            dp_w.unsafe_store(c, rh_p.unsafe_load[width=w](c) / safe_d)
 
         vectorize[SIMD_F64](count, init_k0)
 
@@ -95,17 +99,17 @@ def py_mach_vert_diff_tridiag(
             var prev = (k - 1) * ncol + c0
 
             def fwd_k[w: Int](ii: Int) {
-                imm cp_p, imm dp_p, imm lo_p, imm di_p, imm up_p, imm rh_p,
+                mut cp_w, mut dp_w, imm lo_p, imm di_p, imm up_p, imm rh_p,
                 imm row, imm prev
             }:
                 var l = lo_p.unsafe_load[width=w](row + ii)
-                var d = di_p.unsafe_load[width=w](row + ii) - l * cp_p.unsafe_load[width=w](prev + ii)
+                var d = di_p.unsafe_load[width=w](row + ii) - l * cp_w.unsafe_load[width=w](prev + ii)
                 var eps = SIMD[DType.float64, w](1.0e-30)
-                var safe_d = (abs(d).lt(eps)).select(eps, d)
-                cp_p.unsafe_store(row + ii, up_p.unsafe_load[width=w](row + ii) / safe_d)
-                dp_p.unsafe_store(
+                var safe_d = max(d, eps)
+                cp_w.unsafe_store(row + ii, up_p.unsafe_load[width=w](row + ii) / safe_d)
+                dp_w.unsafe_store(
                     row + ii,
-                    (rh_p.unsafe_load[width=w](row + ii) - l * dp_p.unsafe_load[width=w](prev + ii)) / safe_d,
+                    (rh_p.unsafe_load[width=w](row + ii) - l * dp_w.unsafe_load[width=w](prev + ii)) / safe_d,
                 )
 
             vectorize[SIMD_F64](count, fwd_k)
@@ -113,8 +117,8 @@ def py_mach_vert_diff_tridiag(
         # Back substitution k = nk - 1 .. 0
         var bot = (nk - 1) * ncol + c0
 
-        def copy_bot[w: Int](ii: Int) {imm out_p, imm dp_p, imm bot}:
-            out_p.unsafe_store(bot + ii, dp_p.unsafe_load[width=w](bot + ii))
+        def copy_bot[w: Int](ii: Int) {mut out_w, imm dp_p, imm bot}:
+            out_w.unsafe_store(bot + ii, dp_p.unsafe_load[width=w](bot + ii))
 
         vectorize[SIMD_F64](count, copy_bot)
 
@@ -123,11 +127,11 @@ def py_mach_vert_diff_tridiag(
             var row = k * ncol + c0
             var nxt = (k + 1) * ncol + c0
 
-            def bwd_k[w: Int](ii: Int) {imm out_p, imm cp_p, imm dp_p, imm row, imm nxt}:
-                out_p.unsafe_store(
+            def bwd_k[w: Int](ii: Int) {mut out_w, imm cp_p, imm dp_p, imm row, imm nxt}:
+                out_w.unsafe_store(
                     row + ii,
                     dp_p.unsafe_load[width=w](row + ii)
-                    - cp_p.unsafe_load[width=w](row + ii) * out_p.unsafe_load[width=w](nxt + ii),
+                    - cp_p.unsafe_load[width=w](row + ii) * out_w.unsafe_load[width=w](nxt + ii),
                 )
 
             vectorize[SIMD_F64](count, bwd_k)
