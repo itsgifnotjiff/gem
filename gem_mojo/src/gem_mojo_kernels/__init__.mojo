@@ -46,6 +46,10 @@ from gem_mojo_kernels.fislh import (
     py_matvec_hlt_15pt_periodic,
     py_fislh_vertical_metrics,
 )
+from gem_mojo_kernels.mach_column import (
+    py_mach_vert_diff_tridiag,
+    py_mach_adom2kpp_ros2,
+)
 from gem_mojo_kernels.gpu_kernels import (
     py_gpu_available,
     py_gpu_diag_fip_fislp,
@@ -55,6 +59,8 @@ from gem_mojo_kernels.gpu_kernels import (
     py_gpu_matvec_hlt_15pt_periodic,
     py_gpu_hzd_del2n_periodic,
     py_gpu_fislp_rhs,
+    py_gpu_fislp_pre,
+    py_gpu_fislp_bac,
 )
 
 
@@ -92,6 +98,9 @@ def PyInit_gem_mojo_kernels() abi("C") -> PythonObject:
         # Phase 6.1-6.2: FISL-H height metrics & 15-point implicit stencil
         m.def_function[py_matvec_hlt_15pt_periodic]("matvec_hlt_15pt_periodic")
         m.def_function[py_fislh_vertical_metrics]("fislh_vertical_metrics")
+        # Phase 7.2: GEM-MACH 3.2 column chemistry & vertical diffusion
+        m.def_function[py_mach_vert_diff_tridiag]("mach_vert_diff_tridiag")
+        m.def_function[py_mach_adom2kpp_ros2]("mach_adom2kpp_ros2")
         # Stage 3: MAX 26.7 GPU kernels
         m.def_function[py_gpu_available]("gpu_available")
         m.def_function[py_gpu_diag_fip_fislp]("gpu_diag_fip_fislp")
@@ -101,6 +110,8 @@ def PyInit_gem_mojo_kernels() abi("C") -> PythonObject:
         m.def_function[py_gpu_matvec_hlt_15pt_periodic]("gpu_matvec_hlt_15pt_periodic")
         m.def_function[py_gpu_hzd_del2n_periodic]("gpu_hzd_del2n_periodic")
         m.def_function[py_gpu_fislp_rhs]("gpu_fislp_rhs")
+        m.def_function[py_gpu_fislp_pre]("gpu_fislp_pre")
+        m.def_function[py_gpu_fislp_bac]("gpu_fislp_bac")
         return m.finalize()
     except e:
         abort(String("Failed to initialize gem_mojo_kernels: ", e))

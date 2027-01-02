@@ -214,3 +214,87 @@ def gpu_fislp_rhs(
         ),
     )
     return {"ru": ru, "rv": rv, "rc": rc, "rt": rt, "rw": rw, "rf": rf}
+
+
+def gpu_fislp_pre(
+    rhs: dict[str, np.ndarray],
+    fis0: np.ndarray,
+    vg: Any,
+    vops: Any,
+    inv_dx: float,
+    inv_dy: float,
+    tstr: float = 240.0,
+    n_repeats: int = 1,
+) -> dict[str, np.ndarray]:
+    """GPU linear algebraic elimination into Helmholtz RHS RP (pre.F90)."""
+    mod = get_kernels()
+    nk, nj, ni = rhs["ru"].shape
+    rp = np.empty((nk, nj, ni), dtype=np.float64)
+    rt = np.empty_like(rp)
+    rf = np.empty_like(rp)
+    mod.gpu_fislp_pre(
+        rp, rt, rf,
+        _c64(rhs["ru"]), _c64(rhs["rv"]), _c64(rhs["rc"]),
+        _c64(rhs["rt"]), _c64(rhs["rw"]), _c64(rhs["rf"]), _c64(fis0),
+        _c64(vg.wp_A), _c64(vg.wm_A), _c64(vg.onezero), _c64(vg.idz_m),
+        _c64(vg.wp_m), _c64(vg.wm_m), _c64(vg.wpstar), _c64(vg.wmstar),
+        (
+            nk, nj, ni, float(inv_dx), float(inv_dy), float(tstr), float(vops.tau),
+            float(vops.inv_t), float(vops.igt), float(vops.igt2), float(vops.epsi),
+            float(vops.bar0), float(vops.bar1), float(vops.cssp), int(n_repeats),
+        ),
+    )
+    return {
+        "ru": _c64(rhs["ru"]),
+        "rv": _c64(rhs["rv"]),
+        "rc": rp,
+        "rt": rt,
+        "rw": _c64(rhs["rw"]),
+        "rf": rf,
+    }
+
+
+def gpu_fislp_bac(
+    lhs_p: np.ndarray,
+    pre: dict[str, np.ndarray],
+    nl: dict[str, np.ndarray],
+    sl: np.ndarray,
+    fis0: np.ndarray,
+    vg: Any,
+    vops: Any,
+    inv_dx: float,
+    inv_dy: float,
+    tstr: float = 240.0,
+    hydrostatic: bool = False,
+    n_repeats: int = 1,
+) -> Any:
+    """GPU back-substitution from Helmholtz solution P to (u, v, w, t, zd, s, q)."""
+    from gem_mojo.fislp import FISLPState
+
+    mod = get_kernels()
+    nk, nj, ni = lhs_p.shape
+    u = np.empty((nk, nj, ni), dtype=np.float64)
+    v = np.empty_like(u)
+    w = np.empty_like(u)
+    t = np.empty_like(u)
+    zd = np.empty_like(u)
+    s = np.empty((nj, ni), dtype=np.float64)
+    q = np.empty((nk + 1, nj, ni), dtype=np.float64)
+    gp = np.empty((nk + 1, nj, ni), dtype=np.float64)
+    mod.gpu_fislp_bac(
+        u, v, w, t, zd, s, q, gp,
+        _c64(lhs_p),
+        _c64(pre["ru"]), _c64(pre["rv"]), _c64(pre["rt"]), _c64(pre["rw"]), _c64(pre["rf"]),
+        _c64(nl["nu"]), _c64(nl["nv"]), _c64(nl["nt"]), _c64(nl["nw"]), _c64(nl["nf"]),
+        _c64(sl), _c64(fis0),
+        _c64(vg.b_m), _c64(vg.c_m), _c64(vg.b_t), _c64(vg.c_t),
+        _c64(vg.dz_t), _c64(vg.idz_t), _c64(vg.dbdz_t), _c64(vg.dcdz_t),
+        _c64(vg.wp_t), _c64(vg.wm_t), _c64(vg.wpstar), _c64(vg.wmstar),
+        (
+            nk, nj, ni, float(inv_dx), float(inv_dy), float(tstr), float(vops.tau),
+            float(vops.inv_t), float(vops.gama), float(vops.epsi), float(vops.bar1),
+            float(vops.alfas), float(vops.betas), float(vops.css),
+            1 if hydrostatic else 0, int(n_repeats),
+        ),
+    )
+    return FISLPState(u=u, v=v, w=w, t=t, zd=zd, s=s, sl=_c64(sl), q=q, fis0=_c64(fis0))

@@ -110,17 +110,36 @@ def _interface_diffusivity(kh: Any, nk: int, ncol: int) -> np.ndarray:
     raise ValueError(f"kh shape {a.shape} is incompatible with ({nk}, {ncol})")
 
 
+def _mojo_fn(name: str) -> Any:
+    try:
+        from gem_mojo._mojo import get_kernels, mojo_available
+
+        if not mojo_available():
+            return None
+        return getattr(get_kernels(), name, None)
+    except Exception:
+        return None
+
+
 def _thomas_columns(
     lower: np.ndarray,
     diag: np.ndarray,
     upper: np.ndarray,
     rhs: np.ndarray,
 ) -> np.ndarray:
-    """Batched Thomas solve for independent columns.
+    """Batched Thomas solve for independent columns (Mojo SIMD when available).
 
     ``lower[0]`` and ``upper[-1]`` are unused. All arrays are ``(nk, ncol)``.
     """
     nk, ncol = rhs.shape
+    fn = _mojo_fn("mach_vert_diff_tridiag")
+    if fn is not None:
+        out = np.empty((nk, ncol), dtype=np.float64)
+        cp = np.empty((nk, ncol), dtype=np.float64)
+        dp = np.empty((nk, ncol), dtype=np.float64)
+        fn(out, cp, dp, _c64(lower), _c64(diag), _c64(upper), _c64(rhs), (nk, ncol))
+        return out
+
     cp = np.empty((nk, ncol), dtype=np.float64)
     dp = np.empty((nk, ncol), dtype=np.float64)
     denom = diag[0].copy()
@@ -417,6 +436,31 @@ def gas_phase_rosenbrock_step(
         mu = np.broadcast_to(mu, temp.shape).copy()
 
     j_no2, k_no_o3, k_so2 = _photochem_rates(temp, pres, mu)
+
+    fn = _mojo_fn("mach_adom2kpp_ros2")
+    if fn is not None:
+        shape = temp.shape
+        n_pts = int(temp.size)
+        no_out = np.empty(shape, dtype=np.float64)
+        no2_out = np.empty(shape, dtype=np.float64)
+        o3_out = np.empty(shape, dtype=np.float64)
+        so2_out = np.empty(shape, dtype=np.float64)
+        h2s_out = np.empty(shape, dtype=np.float64)
+        fn(
+            no_out, no2_out, o3_out, so2_out, h2s_out,
+            _c64(y0[..., 0]), _c64(y0[..., 1]), _c64(y0[..., 2]),
+            _c64(y0[..., 3]), _c64(y0[..., 4]),
+            j_no2, k_no_o3, k_so2,
+            (n_pts, float(dt)),
+        )
+        out = {name: np.array(arr, dtype=np.float64, copy=True) for name, arr in tracers.items()}
+        out["NO"] = no_out
+        out["NO2"] = no2_out
+        out["O3"] = o3_out
+        out["SO2"] = so2_out
+        out["H2SO4"] = h2s_out
+        return out
+
     f0 = _chem_rhs(y0, j_no2, k_no_o3, k_so2)
     jac = _chem_jacobian(y0, j_no2, k_no_o3, k_so2)
     eye = np.eye(5, dtype=np.float64)

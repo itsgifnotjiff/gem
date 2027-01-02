@@ -8,11 +8,13 @@ import pytest
 from gem_mojo._mojo import get_kernels
 from gem_mojo.diffusion import apply_horizontal_diffusion, cartesian_geom, diffusion_params_from_lnr
 from gem_mojo.fislh import matvec_hlt_15pt
-from gem_mojo.fislp import FISLPState, fislp_rhs
+from gem_mojo.fislp import FISLPState, fislp_bac, fislp_pre, fislp_rhs
 from gem_mojo.gpu import (
     gpu_available,
     gpu_diag_fip,
     gpu_diag_mu,
+    gpu_fislp_bac,
+    gpu_fislp_pre,
     gpu_fislp_rhs,
     gpu_hzd_del2n,
     gpu_matvec_hlt_15pt,
@@ -29,7 +31,7 @@ def test_gpu_available_returns_bool() -> None:
     assert isinstance(gpu_available(), bool)
 
 
-def test_gpu_api_exports_all_seven_kernels() -> None:
+def test_gpu_api_exports_all_nine_kernels() -> None:
     for fn in (
         gpu_diag_fip,
         gpu_diag_mu,
@@ -38,6 +40,8 @@ def test_gpu_api_exports_all_seven_kernels() -> None:
         gpu_matvec_hlt_15pt,
         gpu_hzd_del2n,
         gpu_fislp_rhs,
+        gpu_fislp_pre,
+        gpu_fislp_bac,
     ):
         assert callable(fn)
 
@@ -143,3 +147,19 @@ def test_gpu_fislp_rhs_matches_cpu_mojo(hydrostatic: bool) -> None:
     cand = gpu_fislp_rhs(st, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=hydrostatic)
     rep = evaluate_stage(StageName.RHS.value, cand, ref)
     assert rep.passed, f"GPU fislp_rhs parity failed: {rep}"
+
+    ref_pre = fislp_pre(ref, st.fis0, vg, vops, 1e-3, 1e-3, tstr=240.0)
+    cand_pre = gpu_fislp_pre(ref, st.fis0, vg, vops, 1e-3, 1e-3, tstr=240.0)
+    rep_pre = evaluate_stage(StageName.PRE.value, cand_pre, ref_pre)
+    assert rep_pre.passed, f"GPU fislp_pre parity failed: {rep_pre}"
+
+    lhs_p = rng.normal(0.0, 10.0, (nk, nj, ni))
+    nl_zero = {k: np.zeros((nk, nj, ni), dtype=np.float64) for k in ("nu", "nv", "nt", "nw", "nf")}
+    ref_bac = fislp_bac(lhs_p, ref_pre, nl_zero, st.sl, st.fis0, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=hydrostatic)
+    cand_bac = gpu_fislp_bac(lhs_p, ref_pre, nl_zero, st.sl, st.fis0, vg, vops, 1e-3, 1e-3, tstr=240.0, hydrostatic=hydrostatic)
+    rep_bac = evaluate_stage(
+        StageName.BAC.value,
+        {"u": cand_bac.u, "v": cand_bac.v, "w": cand_bac.w, "t": cand_bac.t, "zd": cand_bac.zd, "s": cand_bac.s, "q": cand_bac.q},
+        {"u": ref_bac.u, "v": ref_bac.v, "w": ref_bac.w, "t": ref_bac.t, "zd": ref_bac.zd, "s": ref_bac.s, "q": ref_bac.q},
+    )
+    assert rep_bac.passed, f"GPU fislp_bac parity failed: {rep_bac}"

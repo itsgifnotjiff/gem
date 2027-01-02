@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "backend": "numpy-pydev",
+    "n_steps": 20,
+    "timestamp_utc": "2027-01-02T16:57:31Z",
+    "platform": "windows-AMD64",
+    "sterile": true
+  },
+  "passed": true,
+  "cases": [
+    {
+      "case": "robert_warm_bubble_nh",
+      "shape": "12x16x16",
+      "steps": 20,
+      "dt_s": 5.0,
+      "hydrostatic": false,
+      "passed": true,
+      "max_mass_rel_drift": 0.0,
+      "max_abs_u": 0.5682,
+      "max_abs_w": 0.6535,
+      "t_range_k": [
+        239.672,
+        240.454
+      ],
+      "wall_ms": 337.16
+    },
+    {
+      "case": "hydrostatic_gravity_wave",
+      "shape": "12x16x16",
+      "steps": 20,
+      "dt_s": 10.0,
+      "hydrostatic": true,
+      "passed": true,
+      "max_mass_rel_drift": 2.91e-16,
+      "max_abs_u": 1.7011,
+      "max_abs_w": 1.8704,
+      "t_range_k": [
+        239.494,
+        240.507
+      ],
+      "wall_ms": 275.49
+    }
+  ]
+}
