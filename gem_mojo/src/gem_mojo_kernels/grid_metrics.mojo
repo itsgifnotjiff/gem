@@ -2,6 +2,7 @@
 # and FISL-P Charney-Phillips vertical coordinate arrays (set_zeta.F90).
 
 from max.algorithm import parallelize
+from std.ffi import external_call
 from std.math import acos, cos, log, sin, tan, max, min
 from std.python import PythonObject
 from std.python.numpy import from_numpy_array
@@ -227,15 +228,25 @@ def py_build_vertical_grid_fislp(
     a_t[nk - 1] = zsrf if autobar else Float64(0.5) * (a_m[nk - 1] + zsrf)
     a_t[nk] = zsrf
 
-    var inv_span = Float64(1.0) / (zsrf - ztop)
+    var span = zsrf - ztop
     for k in range(nk + 1):
-        var eta_m = min(max((a_m[k] - ztop) * inv_span, Float64(0.0)), Float64(1.0))
+        var eta_m = min(max((a_m[k] - ztop) / span, Float64(0.0)), Float64(1.0))
         var exp_m = rcoef2 - (rcoef2 - rcoef1) * eta_m
-        b_m[k] = Float64(1.0) if k == nk else (eta_m ** exp_m)
+        if k == nk:
+            b_m[k] = Float64(1.0)
+        elif eta_m <= Float64(0.0):
+            b_m[k] = Float64(0.0)
+        else:
+            b_m[k] = external_call["pow", Float64](eta_m, exp_m)
 
-        var eta_t = min(max((a_t[k] - ztop) * inv_span, Float64(0.0)), Float64(1.0))
+        var eta_t = min(max((a_t[k] - ztop) / span, Float64(0.0)), Float64(1.0))
         var exp_t = rcoef2 - (rcoef2 - rcoef1) * eta_t
-        b_t[k] = Float64(1.0) if k == nk else (eta_t ** exp_t)
+        if k == nk:
+            b_t[k] = Float64(1.0)
+        elif eta_t <= Float64(0.0):
+            b_t[k] = Float64(0.0)
+        else:
+            b_t[k] = external_call["pow", Float64](eta_t, exp_t)
 
     z_m[0] = ztop
     z_t[0] = ztop

@@ -17,3 +17,9 @@ pixi run test             # Validates Mojo kernels against validation/gem_val (<
 - **Chunk 1.2:** Mojo `build_vertical_grid_fislp` (Charney-Phillips $\zeta = \ln \pi^*$ levels & weights).
 - **Chunk 1.3:** `build_vertical_operators_fislp` (exact `set_dync` + `set_oprz` tridiagonal operators + eigenmodes).
 - **Chunk 4.1 (early):** Parallel + SIMD Mojo `diag_fip_fislp` (upward register-resident recurrence) & `diag_mu_fislp`.
+
+## Sterile Compute-Node Runs & Published Reports
+
+- **Portable compute runner:** `gem_mojo/hpc/run_compute_suite.sh` (scheduler-agnostic, sterile by default; accepts optional runtime `ENV_SETUP_CMD` for site toolchains without hardcoding internal paths).
+- **Published sterile results:** [reports/published/README.md](reports/published/README.md) (CPU thread-scaling benchmarks, validation self-tests, and Fortran GEM 5.2 parity scorecards).
+- **Pre-push sterility gate:** `pixi run check-sterile` (or `python3 scripts/check_sterile.py --git-diff --paths reports/published hpc scripts ../validation/hpc`).

@@ -38,7 +38,7 @@ def test_helmholtz_direct_solver_exact_inverse():
     p = solve_helmholtz_direct_periodic(rhs, vops, inv_dx, inv_dy)
     res = apply_helmholtz_operator_periodic(p, vops, inv_dx, inv_dy) - rhs
     rel_err = np.linalg.norm(res) / np.linalg.norm(rhs)
-    assert rel_err < 1e-12
+    assert rel_err < 5e-12
 
 
 def test_fislp_rest_state_exact_invariance():

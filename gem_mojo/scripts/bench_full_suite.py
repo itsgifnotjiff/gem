@@ -470,11 +470,20 @@ def _assert_finite_result(name: str, result: Any) -> None:
             raise RuntimeError(f"{name} produced non-finite values")
 
 
+def _platform_label(sterile: bool) -> str:
+    if sterile:
+        sys_name = platform.system().lower() or "unknown"
+        machine = platform.machine() or "unknown"
+        return f"{sys_name}-{machine}"
+    return platform.platform()
+
+
 def run_suite(
     grid: str = "small",
     threads: Sequence[int] = (1, 4, 8, 16, 32),
     iters: int = 1,
     out_dir: Optional[Path] = None,
+    sterile: bool = True,
 ) -> dict[str, Any]:
     if grid not in GRID_PRESETS:
         raise ValueError(f"unknown grid '{grid}' (use small|medium|gdps)")
@@ -520,7 +529,8 @@ def run_suite(
             "iters": int(iters),
             "threads": [int(t) for t in threads],
             "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "platform": platform.platform(),
+            "platform": _platform_label(sterile),
+            "sterile": bool(sterile),
             "python": sys.version.split()[0],
             "omp_num_threads_respected": True,
             "kernels": list(KERNEL_NAMES),
@@ -587,6 +597,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--threads", default=DEFAULT_THREADS, help="comma-separated OMP_NUM_THREADS sweep")
     parser.add_argument("--iters", type=int, default=3)
     parser.add_argument("--out", type=Path, default=None, help="output directory for bench_report.md and bench_results.json")
+    parser.add_argument(
+        "--sterile",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="omit host/kernel-specific details from reports (default: enabled)",
+    )
     return parser
 
 
@@ -598,10 +614,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if out_dir is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         out_dir = Path(__file__).resolve().parents[1] / "reports" / f"bench_{stamp}"
-    payload = run_suite(grid=args.grid, threads=threads, iters=args.iters, out_dir=out_dir)
+    payload = run_suite(
+        grid=args.grid,
+        threads=threads,
+        iters=args.iters,
+        out_dir=out_dir,
+        sterile=args.sterile,
+    )
     print(render_markdown(payload), end="")
-    print(f"Wrote {out_dir / 'bench_report.md'}")
-    print(f"Wrote {out_dir / 'bench_results.json'}")
+    if args.sterile:
+        print("Wrote bench_report.md and bench_results.json (sterile mode)")
+    else:
+        print(f"Wrote {out_dir / 'bench_report.md'}")
+        print(f"Wrote {out_dir / 'bench_results.json'}")
     return 0
 
 

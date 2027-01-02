@@ -11,17 +11,26 @@ set -euo pipefail
 
 cd "${PBS_O_WORKDIR:-$(dirname "$0")/..}"
 
-echo "=== GEM / GEM-MACH Regression Validation Harness ==="
-echo "Host: $(hostname)"
-echo "Date: $(date -u)"
-echo "Workdir: $(pwd)"
+STERILE="${STERILE:-1}"
 
-# Ensure pixi is on PATH (adjust if installed in a custom module/prefix)
+echo "=== GEM / GEM-MACH Regression Validation Harness ==="
+echo "Date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "Arch: $(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
+if [[ "${STERILE}" == "0" ]]; then
+    echo "Host: $(hostname)"
+    echo "Workdir: $(pwd)"
+fi
+
+if [[ -n "${ENV_SETUP_CMD:-}" ]]; then
+    eval "${ENV_SETUP_CMD}"
+fi
+
+# Ensure pixi is on PATH (or loaded via ENV_SETUP_CMD)
 export PATH="${HOME}/.pixi/bin:${PATH}"
-command -v pixi >/dev/null 2>&1 || { echo "ERROR: pixi not found on PATH"; exit 1; }
+command -v pixi >/dev/null 2>&1 || { echo "ERROR: pixi not found on PATH" >&2; exit 1; }
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-REPORT_DIR="reports/hpc_${STAMP}"
+REPORT_DIR="${REPORT_DIR:-reports/hpc_${STAMP}}"
 
 # 1. Run full pytest regression suite
 pixi run test
@@ -38,4 +47,4 @@ if [[ -n "${GOLDEN_DIR:-}" && -n "${CANDIDATE_DIR:-}" ]]; then
         --out "${REPORT_DIR}/parity"
 fi
 
-echo "=== VALIDATION PASSED — Scorecards in ${REPORT_DIR} ==="
+echo "=== VALIDATION PASSED ==="

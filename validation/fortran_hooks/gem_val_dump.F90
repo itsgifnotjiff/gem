@@ -22,7 +22,8 @@ contains
       real(kind=REAL32), intent(in) :: arr(:,:,:)
       integer :: u
       open(newunit=u, file=trim(dir_path)//'/'//trim(name)//'.bin', &
-           access='stream', form='unformatted', status='replace', action='write')
+           access='stream', form='unformatted', convert='little_endian', &
+           status='replace', action='write')
       write(u) arr
       close(u)
    end subroutine gem_val_dump_3d_r4
@@ -32,7 +33,8 @@ contains
       real(kind=REAL64), intent(in) :: arr(:,:,:)
       integer :: u
       open(newunit=u, file=trim(dir_path)//'/'//trim(name)//'.bin', &
-           access='stream', form='unformatted', status='replace', action='write')
+           access='stream', form='unformatted', convert='little_endian', &
+           status='replace', action='write')
       write(u) arr
       close(u)
    end subroutine gem_val_dump_3d_r8
@@ -42,7 +44,8 @@ contains
       real(kind=REAL32), intent(in) :: arr(:,:)
       integer :: u
       open(newunit=u, file=trim(dir_path)//'/'//trim(name)//'.bin', &
-           access='stream', form='unformatted', status='replace', action='write')
+           access='stream', form='unformatted', convert='little_endian', &
+           status='replace', action='write')
       write(u) arr
       close(u)
    end subroutine gem_val_dump_2d_r4
@@ -52,7 +55,8 @@ contains
       real(kind=REAL64), intent(in) :: arr(:,:)
       integer :: u
       open(newunit=u, file=trim(dir_path)//'/'//trim(name)//'.bin', &
-           access='stream', form='unformatted', status='replace', action='write')
+           access='stream', form='unformatted', convert='little_endian', &
+           status='replace', action='write')
       write(u) arr
       close(u)
    end subroutine gem_val_dump_2d_r8

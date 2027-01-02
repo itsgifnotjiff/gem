@@ -11,11 +11,19 @@ file(GLOB C_FILES  */*.c)
 list(FILTER F_FILES EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/src/gemdyn/src/main/main*" )
 list(FILTER F_FILES EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/src/gemdyn/src/no_mpi/main*" )
 
+if (GEM_VAL_DUMP)
+  list(APPEND F_FILES "${CMAKE_SOURCE_DIR}/validation/fortran_hooks/gem_val_dump.F90")
+  message(STATUS "(EC) GEM_VAL_DUMP enabled: compiling gem_val_dump.F90 into gemdyn")
+endif()
+
 set(CMAKE_Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules )
 set(PROJECT_INCLUDE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../include)
 
 add_library(gemdyn STATIC ${F_FILES} ${C_FILES})
 add_dependencies(gemdyn ${PROJECT_NAME}_build_info)
+if (GEM_VAL_DUMP)
+  target_compile_definitions(gemdyn PRIVATE GEM_VAL_DUMP)
+endif()
 
 target_include_directories(gemdyn PUBLIC $<BUILD_INTERFACE:${PROJECT_INCLUDE_DIRECTORY}>)
 target_include_directories(gemdyn PUBLIC $<BUILD_INTERFACE:${CMAKE_Fortran_MODULE_DIRECTORY}>)

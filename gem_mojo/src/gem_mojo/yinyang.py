@@ -41,6 +41,28 @@ def _load_module(name: str, path: Path) -> Any:
     return mod
 
 
+def _fallback_egrid_rot_matrix(
+    xlat1: float, xlon1: float, xlat2: float, xlon2: float
+) -> np.ndarray:
+    """Pure-NumPy RPN E-grid rotation matrix fallback when aether is not installed."""
+    lat1, lon1 = np.deg2rad(float(xlat1)), np.deg2rad(float(xlon1))
+    lat2, lon2 = np.deg2rad(float(xlat2)), np.deg2rad(float(xlon2))
+    p1 = np.array([np.cos(lat1) * np.cos(lon1), np.cos(lat1) * np.sin(lon1), np.sin(lat1)], dtype=np.float64)
+    p2 = np.array([np.cos(lat2) * np.cos(lon2), np.cos(lat2) * np.sin(lon2), np.sin(lat2)], dtype=np.float64)
+    e1 = -p1
+    e3 = np.cross(p1, p2)
+    n3 = float(np.linalg.norm(e3))
+    if n3 <= 0.0:
+        raise ValueError("Degenerate rotated-grid pole definition")
+    e3 = e3 / n3
+    e2 = np.cross(e3, e1)
+    return np.vstack((e1, e2, e3))
+
+
+def _fallback_wrap_longitude(lon_deg: np.ndarray) -> np.ndarray:
+    return np.asarray(lon_deg, dtype=np.float64) % 360.0
+
+
 def _aether() -> dict[str, Any]:
     """Load aether rotation helpers without requiring the full xarray stack."""
     global _AETHER_MODS
@@ -78,21 +100,26 @@ def _aether() -> dict[str, Any]:
                 del sys.modules[key]
 
     root = _aether_src_root()
-    if not (root / "rpn_grids.py").is_file():
-        raise ImportError(
-            "aether rotated-grid helpers are required for Yin-Yang stencils. "
-            f"Expected {root / 'rpn_grids.py'}."
-        )
-    pkg = types.ModuleType("aether")
-    pkg.__path__ = []
-    sys.modules["aether"] = pkg
-    _load_module("aether.constants", root / "constants.py")
-    rg = _load_module("aether.rpn_grids", root / "rpn_grids.py")
+    if (root / "rpn_grids.py").is_file():
+        pkg = types.ModuleType("aether")
+        pkg.__path__ = []
+        sys.modules["aether"] = pkg
+        _load_module("aether.constants", root / "constants.py")
+        rg = _load_module("aether.rpn_grids", root / "rpn_grids.py")
+        _AETHER_MODS = {
+            "egrid_rot_matrix": rg.egrid_rot_matrix,
+            "geographic_to_rotated_egrid": rg.geographic_to_rotated_egrid,
+            "rotated_egrid_to_lonlat": rg.rotated_egrid_to_lonlat,
+            "wrap_longitude": rg.wrap_longitude,
+            "maskyy_define_window": None,
+        }
+        return _AETHER_MODS
+
     _AETHER_MODS = {
-        "egrid_rot_matrix": rg.egrid_rot_matrix,
-        "geographic_to_rotated_egrid": rg.geographic_to_rotated_egrid,
-        "rotated_egrid_to_lonlat": rg.rotated_egrid_to_lonlat,
-        "wrap_longitude": rg.wrap_longitude,
+        "egrid_rot_matrix": _fallback_egrid_rot_matrix,
+        "geographic_to_rotated_egrid": None,
+        "rotated_egrid_to_lonlat": None,
+        "wrap_longitude": _fallback_wrap_longitude,
         "maskyy_define_window": None,
     }
     return _AETHER_MODS

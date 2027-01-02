@@ -24,3 +24,11 @@ share/gem-maestro/nostage_module/VERSION
 pixi.lock
 __pycache__/
 gem_mojo/src/*.so
+*.log
+gem_mojo/reports/hpc_*/
+gem_mojo/reports/bench*/
+validation/reports/hpc_*/
+validation/reports/latest/
+validation/reports/self_test/
+validation/reports/demo/
+golden_*/

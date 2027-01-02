@@ -51,5 +51,6 @@ build-mojo-ext = "bash scripts/build_mojo_extensions.sh"
 test = "pytest tests/ -v"
 bench = "python scripts/bench_phase1.py"
 bench-adz = "python scripts/bench_phase2.py"
-bench-full = "python scripts/bench_full_suite.py --grid medium --threads 1,4,8,16 --out reports/bench"
+bench-full = "python scripts/bench_full_suite.py --grid medium --threads 1,4,8,16 --sterile --out reports/bench"
+check-sterile = "python scripts/check_sterile.py --git-diff --paths reports/published hpc scripts ../validation/hpc"
 hpc-validate = { cmd = "pytest tests/ -v", depends-on = ["build-mojo-ext"] }

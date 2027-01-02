@@ -29,7 +29,7 @@ def _lagrange4_uniform(t: Float64) -> Array[Float64, 4]:
     w[1] = tp1 * tm1 * tm2 / Float64(2.0)
     w[2] = -tp1 * t * tm2 / Float64(2.0)
     w[3] = tp1 * t * tm1 / Float64(6.0)
-    return w
+    return w^
 
 
 @always_inline
@@ -46,7 +46,7 @@ def _lagrange4_nonuniform(
     w[1] = (dz0 * dz2 * dz3) / ((z1 - z0) * (z1 - z2) * (z1 - z3))
     w[2] = (dz0 * dz1 * dz3) / ((z2 - z0) * (z2 - z1) * (z2 - z3))
     w[3] = (dz0 * dz1 * dz2) / ((z3 - z0) * (z3 - z1) * (z3 - z2))
-    return w
+    return w^
 
 
 def py_trilinear_vec3_3d(

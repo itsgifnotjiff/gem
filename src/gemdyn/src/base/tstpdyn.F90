@@ -37,6 +37,10 @@
       use tdpack
       use yyg_param
       use omp_timing
+#ifdef GEM_VAL_DUMP
+      use gem_val_dump_mod
+      use ptopo, only: Ptopo_myproc
+#endif
       use, intrinsic :: iso_fortran_env
       implicit none
 #include <arch_specific.hf>
@@ -45,6 +49,11 @@
 
       logical :: print_conv
       integer i0, in, j0, jn, k0, ni, nj, iln, icln
+#ifdef GEM_VAL_DUMP
+      character(len=512) :: val_dump_dir
+      integer :: val_dump_len, val_u
+      logical :: val_dump_active
+#endif
 !
 !     ---------------------------------------------------------------
 !
@@ -59,6 +68,11 @@
       j0= 1   +pil_s
       jn= l_nj-pil_n
       k0= 1+Lam_gbpil_T
+#ifdef GEM_VAL_DUMP
+      val_dump_dir = ''
+      call get_environment_variable('GEM_VAL_DUMP_DIR', val_dump_dir, length=val_dump_len)
+      val_dump_active = (val_dump_len > 0) .and. (Step_kount == 1) .and. (Ptopo_myproc == 0)
+#endif
 
       if (Lun_debug_L) write(Lun_out,1000)
       call gtmg_start (20, 'TSTPDYN', 10)
@@ -72,6 +86,36 @@
                           ut1, vt1, wt1               ,&
                           tt1, st1, zdt1, qt1, sls, fis0     ,&
                           l_minx,l_maxx,l_miny,l_maxy, l_nk )
+#ifdef GEM_VAL_DUMP
+         if (val_dump_active) then
+            call execute_command_line('mkdir -p ' // trim(val_dump_dir) // '/rhs')
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'ut1', ut1(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'vt1', vt1(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'wt1', wt1(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'tt1', tt1(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'zdt1', zdt1(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_2d_r4(trim(val_dump_dir)//'/rhs', 'st1', st1(1:l_ni, 1:l_nj))
+            call gem_val_dump_2d_r4(trim(val_dump_dir)//'/rhs', 'sls', sls(1:l_ni, 1:l_nj))
+            call gem_val_dump_2d_r4(trim(val_dump_dir)//'/rhs', 'fis0', fis0(1:l_ni, 1:l_nj))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'qt1', qt1(1:l_ni, 1:l_nj, 1:l_nk+1))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsu', orhsu(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsv', orhsv(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsc', orhsc(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhst', orhst(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsw', orhsw(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/rhs', 'orhsf', orhsf(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_write_manifest_start(val_u, trim(val_dump_dir)//'/rhs', 'RHS', &
+                 trim(Dynamics_Kernel_S), Dynamics_hydro_L, Grd_yinyang_L, &
+                 l_ni, l_nj, l_nk, 0, 0, Cstv_dt_8, Step_kount)
+            call gem_val_write_manifest_tensor(val_u, 'orhsu', [l_nk, l_nj, l_ni], 'float32', 'U', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'orhsv', [l_nk, l_nj, l_ni], 'float32', 'V', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'orhsc', [l_nk, l_nj, l_ni], 'float32', 'M', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'orhst', [l_nk, l_nj, l_ni], 'float32', 'T', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'orhsw', [l_nk, l_nj, l_ni], 'float32', 'T', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'orhsf', [l_nk, l_nj, l_ni], 'float32', 'T', .true.)
+            call gem_val_write_manifest_end(val_u)
+         end if
+#endif
          Adz_cnt_traj= 0 ; Adz_cnt_int= 0
          call rpn_comm_xch_halox( orhsu, l_minx,l_maxx,l_miny,l_maxy,&
               l_ni,l_nj,l_nk, Adz_halox,Adz_haloy,.false.,.false.,&
@@ -177,6 +221,29 @@
                     ni,nj,l_nk,i0, j0, k0, in, jn)
 
          call gtmg_stop (26)
+#ifdef GEM_VAL_DUMP
+         if (val_dump_active .and. F_icn == 1 .and. iln == Schm_itnlh) then
+            call execute_command_line('mkdir -p ' // trim(val_dump_dir) // '/bac')
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/bac', 'ut0', ut0(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/bac', 'vt0', vt0(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/bac', 'wt0', wt0(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/bac', 'tt0', tt0(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/bac', 'zdt0', zdt0(1:l_ni, 1:l_nj, 1:l_nk))
+            call gem_val_dump_2d_r4(trim(val_dump_dir)//'/bac', 'st0', st0(1:l_ni, 1:l_nj))
+            call gem_val_dump_3d_r4(trim(val_dump_dir)//'/bac', 'qt0', qt0(1:l_ni, 1:l_nj, 1:l_nk+1))
+            call gem_val_write_manifest_start(val_u, trim(val_dump_dir)//'/bac', 'BAC', &
+                 trim(Dynamics_Kernel_S), Dynamics_hydro_L, Grd_yinyang_L, &
+                 l_ni, l_nj, l_nk, 0, 0, Cstv_dt_8, Step_kount)
+            call gem_val_write_manifest_tensor(val_u, 'ut0', [l_nk, l_nj, l_ni], 'float32', 'U', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'vt0', [l_nk, l_nj, l_ni], 'float32', 'V', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'wt0', [l_nk, l_nj, l_ni], 'float32', 'T', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'tt0', [l_nk, l_nj, l_ni], 'float32', 'T', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'zdt0', [l_nk, l_nj, l_ni], 'float32', 'T', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'st0', [l_nj, l_ni], 'float32', 'S', .false.)
+            call gem_val_write_manifest_tensor(val_u, 'qt0', [l_nk+1, l_nj, l_ni], 'float32', 'M', .true.)
+            call gem_val_write_manifest_end(val_u)
+         end if
+#endif
 
          if (Grd_yinyang_L) then
             call yyg_xchng_vec_uv2uv (ut0, vt0,&

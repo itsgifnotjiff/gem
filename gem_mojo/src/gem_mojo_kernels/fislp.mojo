@@ -524,6 +524,9 @@ def py_fislp_nli(
     var epsi = Float64(py=meta[9])
     var bar1 = Float64(py=meta[10])
     var cssp = Float64(py=meta[11])
+    # Validate 13th meta entry; caller already zeroes mu / adjusts fip for hydrostatic mode.
+    var _hydrostatic = Int(py=meta[12])
+    _ = _hydrostatic
 
     var nu_o = _flat_numpy(nu_arr)
     var nv_o = _flat_numpy(nv_arr)
@@ -621,26 +624,20 @@ def py_fislp_nli(
             var j = idx - k * nj
             var km = k - 1 if k > 0 else 0
             var jp = _jp1(j, nj)
-            var jm = _jm1(j, nj)
             var row = j * ni
             var row_p = jp * ni
-            var row_m = jm * ni
             var k_base = k * plane + row
             var km_base = km * plane + row
             var kp1_base = (k + 1) * plane + row
             var k_base_p = k * plane + row_p
             var km_base_p = km * plane + row_p
-            var k_base_m = k * plane + row_m
             var wpM = wp_M[k]
             var wmM = wm_M[k]
             var wps = wpstar[k]
             var wms = wmstar[k]
             var wpt = wp_t[k]
             var wmt = wm_t[k]
-            var oz = onezero[k]
             var idzt = idz_t[k]
-            var dbm = dbdz_m[k]
-            var dcm = dcdz_m[k]
             var bm = b_m[k]
             var cm = c_m[k]
             var bm1 = b_m[k + 1]
@@ -1008,12 +1005,12 @@ def py_fislp_bac(
                     u[k_base] = tau * (
                         ru[k_base]
                         - nu[k_base]
-                        - (gp[k * plane + row + ip] - gp[k_base]) * inv_dx
+                        - (lhs[k * plane + row + ip] - lhs[k_base]) * inv_dx
                     )
                     v[k_base] = tau * (
                         rv[k_base]
                         - nv[k_base]
-                        - (gp[k * plane + row_p + i] - gp[k_base]) * inv_dy
+                        - (lhs[k * plane + row_p + i] - lhs[k_base]) * inv_dy
                     )
 
                 s[row + i] = (gp[nk * plane + row + i] - fis0[row + i]) / (

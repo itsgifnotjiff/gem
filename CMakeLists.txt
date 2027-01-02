@@ -72,6 +72,7 @@ else()
 endif()
 
 option(EXTRA_CHECKS "Compile with extra checks to detect things such as overunned bounds and stack trashing" OFF)
+option(GEM_VAL_DUMP "Enable opt-in Fortran golden tensor dumping for gem_val parity" OFF)
 # Adding specific flags for GEM
 if (("${CMAKE_Fortran_COMPILER_ID}" STREQUAL "Intel" OR "${CMAKE_Fortran_COMPILER_ID}" STREQUAL "IntelLLVM") AND NOT ("${CMAKE_SYSTEM_NAME}" STREQUAL "CrayLinuxEnvironment"))
   # Flag for MKL is different depending on Intel compiler version
